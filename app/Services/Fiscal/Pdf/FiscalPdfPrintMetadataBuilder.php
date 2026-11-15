@@ -30,10 +30,8 @@ final class FiscalPdfPrintMetadataBuilder
         }
 
         $type = (string)$root->getAttribute('TipoDeComprobante');
-        $expectedType = match (strtolower((string)$document->document_type)) {
-            'income', 'i' => 'I', 'expense', 'e' => 'E', 'payment', 'p' => 'P',
-            'transfer', 't' => 'T', 'payroll', 'n' => 'N', default => '',
-        };
+        try {$expectedType = FiscalPdfTemplateResolver::normalizeDocumentType((string)$document->document_type);}
+        catch (RuntimeException) {$expectedType = '';}
         if ($expectedType === '' || $type !== $expectedType
             || (string)$root->getAttribute('Serie') !== (string)$document->series
             || (string)$root->getAttribute('Folio') !== (string)$document->folio) {

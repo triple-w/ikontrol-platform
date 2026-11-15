@@ -8,7 +8,7 @@ use CodeIgniter\Config\BaseConfig;
 final class FiscalPdfProvider extends BaseConfig
 {
     public bool $enabled = false;
-    public string $provider = 'fake';
+    public string $provider = '';
     public string $wsdl = '';
     public string $username = '';
     public string $password = '';
@@ -27,7 +27,9 @@ final class FiscalPdfProvider extends BaseConfig
     {
         parent::__construct();
         $this->enabled = filter_var(env('MULTIPAC_TOOLS_ENABLED', false), FILTER_VALIDATE_BOOL);
-        $this->provider = strtolower(trim((string) env('fiscal.pdf.provider', 'fake')));
+        // Fail closed. The local fake provider must be selected explicitly by
+        // an isolated laboratory configuration.
+        $this->provider = strtolower(trim((string) env('fiscal.pdf.provider', '')));
         $this->wsdl = trim((string) env('MULTIPAC_TOOLS_WSDL', ''));
         $this->username = trim((string) env('MULTIPAC_TOOLS_USER', ''));
         $this->password = (string) env('MULTIPAC_TOOLS_PASSWORD', '');

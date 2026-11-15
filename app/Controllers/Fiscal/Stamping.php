@@ -180,7 +180,9 @@ final class Stamping extends Security_Controller
         return match($message){
             'FISCAL_PDF_STAMPED_XML_MISSING','FISCAL_PDF_STAMP_REQUIRED'=>'No existe XML timbrado para regenerar el PDF.',
             'FISCAL_PDF_UUID_MISSING'=>'UUID no encontrado en el XML.',
-            'FISCAL_PDF_TEMPLATE_INVALID','FISCAL_PDF_TEMPLATE_MISSING'=>'No existe una plantilla PDF configurada para este tipo de documento. Configure una plantilla antes de regenerar el PDF.',
+            'FISCAL_PDF_TEMPLATE_INVALID','FISCAL_PDF_TEMPLATE_MISSING'=>'No existe una plantilla PDF activa para el emisor, proveedor y tipo de documento.',
+            'FISCAL_PDF_PROVIDER_NOT_CONFIGURED'=>'El proveedor PDF no está configurado. Configure fiscal.pdf.provider antes de generar el PDF.',
+            'FISCAL_PDF_PROVIDER_TEMPLATE_MISMATCH'=>'La plantilla existe, pero pertenece a otro proveedor PDF. Revise fiscal.pdf.provider.',
             'FISCAL_PDF_DISABLED','FISCAL_PDF_EXTERNAL_DISABLED','FISCAL_PDF_PRODUCTION_BLOCKED'=>'Servicio PDF deshabilitado.',
             'FISCAL_PDF_CREDENTIALS_MISSING'=>'Credenciales PDF no configuradas.',
             'FISCAL_PDF_INSECURE_ENDPOINT','FISCAL_PDF_HOST_NOT_ALLOWED'=>'No fue posible conectar con el proveedor.',

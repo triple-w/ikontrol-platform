@@ -110,7 +110,7 @@ final class InvoiceModule extends Security_Controller
         if (!$advanced) {
             if ($row->pdf_available && $this->allowed('fiscal_pdf_download')) $items[] = anchor(get_uri('fiscal/documents/'.$row->id.'/pdf/download'), 'Descargar PDF');
             if ($row->xml_available && !empty($row->uuid) && $this->allowed('fiscal_pdf_generate') && $this->allowed('fiscal.advanced.regenerate_pdf')) {
-                try { $selection=(new FiscalPdfTemplateResolver())->resolveForDocument((int)$row->id,(int)$row->issuer_profile_id,(string)config('FiscalPdfProvider')->provider,$this->typeCode((string)$row->document_type));$template=$selection->templateCode;$templateSource=$selection->source; } catch (Throwable $e) { $template='-';$templateSource=$e->getMessage()==='FISCAL_PDF_TEMPLATE_MISSING'?'No existe una plantilla activa para el proveedor, emisor y tipo documental actuales.':'No fue posible resolver la plantilla fiscal.'; }
+                try { $selection=(new FiscalPdfTemplateResolver())->resolveForDocument((int)$row->id,(int)$row->issuer_profile_id,(string)config('FiscalPdfProvider')->provider,$this->typeCode((string)$row->document_type));$template=$selection->templateCode;$templateSource=$selection->source; } catch (Throwable $e) { $template='-';$templateSource=$this->templateResolutionMessage($e); }
                 $items[] = js_anchor('Regenerar PDF', ['class'=>'fiscal-regenerate-pdf','data-document-id'=>$row->id,'data-document-label'=>trim($row->series.' '.$row->folio),'data-uuid'=>$row->uuid,'data-template'=>$template,'data-template-source'=>$templateSource]);
             }
             $items[] = '<span class="text-muted" title="Disponible en un incremento posterior">Enviar</span>';
@@ -134,7 +134,7 @@ final class InvoiceModule extends Security_Controller
                     $provider,
                     $this->typeCode((string) $row->document_type)
                 );$template=$selection->templateCode;$templateSource=$selection->source;
-            } catch (Throwable $e) { $template='-';$templateSource=$e->getMessage()==='FISCAL_PDF_TEMPLATE_MISSING'?'No existe una plantilla activa para el proveedor, emisor y tipo documental actuales.':'No fue posible resolver la plantilla fiscal.'; }
+            } catch (Throwable $e) { $template='-';$templateSource=$this->templateResolutionMessage($e); }
             $items[] = js_anchor($actionLabel, [
                 'class'=>'fiscal-generate-pdf','data-document-id'=>$row->id,'data-series'=>$row->series,
                 'data-folio'=>$row->folio,'data-uuid'=>$row->uuid,'data-template'=>$template,
@@ -171,8 +171,9 @@ final class InvoiceModule extends Security_Controller
     private function typeLabel(string $type): string { return match($this->typeCode($type)){'I'=>'Ingreso','E'=>'Egreso','P'=>'Pago','T'=>'Traslado','N'=>'Nómina',default=>$type}; }
     private function dateEs(string $date): string { $time=strtotime($date); return $time?date('d/m/Y',$time):'-'; }
     private function shortUuid(string $uuid): string { return $uuid===''?'-':substr($uuid,0,8).'…'.substr($uuid,-4); }
-    private function pdfProviderLabel(string $provider): string { return $provider === 'timbradorxpress-tools' ? 'WSTools33 / PAC' : 'Generador local de laboratorio'; }
+    private function pdfProviderLabel(string $provider): string { return match($provider){'timbradorxpress-tools'=>'WSTools33 / PAC','fake'=>config('Fiscal')->allowsLabFakePac()?'Generador local de laboratorio':'Proveedor PDF no configurado',default=>'Proveedor PDF no configurado'}; }
     private function pdfArtifactLabel(string $provider): string { return $provider === 'timbradorxpress-tools' ? 'PDF generado por PAC' : 'PDF simulado local · sin validez fiscal'; }
+    private function templateResolutionMessage(Throwable$error):string{return match($error->getMessage()){'FISCAL_PDF_PROVIDER_NOT_CONFIGURED'=>'El proveedor PDF no está configurado.','FISCAL_PDF_PROVIDER_TEMPLATE_MISMATCH'=>'Existe una plantilla activa, pero está vinculada a otro proveedor PDF.','FISCAL_PDF_TEMPLATE_MISSING'=>'No existe una plantilla activa para el proveedor, emisor y tipo documental actuales.',default=>'No fue posible resolver la plantilla fiscal.'};}
     private function normalInvoiceBadge(string $status, string $cancellation): string
     {
         [$label,$color] = $cancellation === 'pending' ? ['Cancelación pendiente','warning']

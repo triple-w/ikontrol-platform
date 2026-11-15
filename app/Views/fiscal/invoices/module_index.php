@@ -42,6 +42,7 @@
             <dt>UUID</dt><dd><code id="pdf-confirm-uuid"></code></dd>
             <dt>Proveedor efectivo</dt><dd id="pdf-confirm-provider"></dd>
             <dt>Plantilla</dt><dd id="pdf-confirm-template"></dd>
+            <dt>Resolución</dt><dd id="pdf-confirm-template-source"></dd>
         </dl><div id="pdf-confirm-progress" class="text-info"></div></div>
         <div class="modal-footer"><button type="button" class="btn btn-default" data-bs-dismiss="modal">Cerrar</button><button type="button" id="pdf-confirm-submit" class="btn btn-primary">Generar PDF</button></div>
     </div></div>
@@ -89,8 +90,9 @@ $(document).ready(function(){
         $('#pdf-confirm-title').text(pendingButton.data('action-label'));
         $('#pdf-confirm-document').text(pendingButton.data('series')+' '+pendingButton.data('folio'));
         $('#pdf-confirm-provider').text(pendingButton.data('provider-label'));
-        $('#pdf-confirm-uuid').text(shortUuid);$('#pdf-confirm-template').text(pendingButton.data('template'));
-        $('#pdf-confirm-progress').text('');$('#pdf-confirm-submit').prop('disabled',false).text(pendingButton.data('action-label'));
+        var template=String(pendingButton.data('template')||'-'),ready=template!=='-';
+        $('#pdf-confirm-uuid').text(shortUuid);$('#pdf-confirm-template').text(template);$('#pdf-confirm-template-source').text(pendingButton.data('template-source')||'No disponible');
+        $('#pdf-confirm-progress').text(ready?'':'Corrija la configuración antes de generar el PDF.');$('#pdf-confirm-submit').prop('disabled',!ready).text(pendingButton.data('action-label'));
         confirmModal.show();return false;
     });
     $('#pdf-confirm-submit').on('click',function(){

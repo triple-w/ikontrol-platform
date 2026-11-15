@@ -1,7 +1,7 @@
 <?php
 $tax = (new \App\Services\Fiscal\FiscalDecimalCalculator())->sub((string)$document->transferred_tax_total,(string)$document->withheld_tax_total,6);
 $statusLabel = str_replace('_',' ',(string)$document->visible_status);
-$pdfProviderLabel = static fn(string $provider): string => $provider === 'timbradorxpress-tools' ? 'WSTools33 / PAC' : 'Prueba local';
+$pdfProviderLabel = static fn(string $provider): string => $provider === 'timbradorxpress-tools' ? 'WSTools33 / PAC' : ($provider === 'fake' && config('Fiscal')->allowsLabFakePac() ? 'Prueba local' : 'Proveedor PDF no configurado');
 $artifactLabel = static function(object $artifact): string {
     if (($artifact->artifact_type ?? '') !== 'pac_pdf') return (string) ($artifact->artifact_type ?? '');
     return ($artifact->provider ?? '') === 'timbradorxpress-tools' ? 'PDF del PAC' : 'PDF simulado local · sin validez fiscal';

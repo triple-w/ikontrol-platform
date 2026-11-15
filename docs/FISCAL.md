@@ -50,3 +50,11 @@ La aplicación dirigida, idempotente y exclusiva para MySQL/MariaDB es:
 `php spark ikontrol:fiscal-draft-documents-schema --apply --yes`
 
 Debe ejecutarse en mantenimiento y después de un respaldo consistente. No usa `spark migrate`, no reenumera documentos o folios y no modifica intentos, UUID, snapshots ni reservas. La revisión fiscal bloquea antes de materializar si el contrato de índices todavía no está instalado.
+
+## PDF de CFDI timbrado
+
+El proveedor de timbrado y el proveedor de representación PDF son capacidades independientes. La plantilla `fiscal_issuer_pdf_templates` no activa por sí sola WSTools33: el proveedor efectivo se selecciona explícitamente mediante `fiscal.pdf.provider`. La configuración queda fail-closed si esa variable no existe; `fake` sólo se admite cuando el guard de laboratorio está activo.
+
+Para WSTools33 se requiere `fiscal.pdf.provider=timbradorxpress-tools`, ambos opt-in `fiscal.allowExternalPdf` y `fiscal.pdf.allowExternalPdf`, `MULTIPAC_TOOLS_ENABLED`, WSDL/host permitido y credenciales externas. El adaptador existente invoca exclusivamente `generarPDF(usuario, claveAcceso, xmlB64, plantilla, jsonB64, logoB64)` y acepta código `210` con Base64 PDF válido. La plantilla numérica `1` se envía como entero y es compatible con ese contrato.
+
+Generar y regenerar leen el artefacto XML timbrado, verifican su UUID y su identidad contra el documento persistido, y no llaman al endpoint de timbrado. La regeneración versiona el PDF anterior y conserva UUID, XML, folio, venta y consumo de timbres. Los aliases `I`, `Ingreso` e `income` comparten la misma resolución documental.
