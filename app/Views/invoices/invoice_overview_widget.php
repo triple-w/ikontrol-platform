@@ -147,6 +147,12 @@ if ($total_invoices) {
                                             <div><?php echo app_lang("total_invoiced"); ?></div>
                                             <div class="strong"><?php echo to_currency($invoices_info->invoices_total, $currency_symbol); ?></div>
 
+                                            <div class="mt10">Notas de crédito aplicadas</div>
+                                            <div class="strong"><?php echo to_currency($invoices_info->credit_notes_total ?? 0, $currency_symbol); ?></div>
+
+                                            <div class="mt10">Facturación neta</div>
+                                            <div class="strong"><?php echo to_currency($invoices_info->net_invoices_total ?? $invoices_info->invoices_total, $currency_symbol); ?></div>
+
                                             <div class="mt10"><?php echo app_lang("due"); ?></div>
                                             <div class="strong "><?php echo to_currency($invoices_info->due, $currency_symbol); ?></div>
                                         </div>

@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/bootstrap.php';
+$GLOBALS['hooks'] = new class {
+    public function apply_filters(string $name, mixed $value): mixed { return $value; }
+};
+helper(['general', 'date_time', 'currency', 'plugin']);
 
 use App\Services\FiscalDocumentHistoricalTaxResolver;
 use App\Services\Fiscal\FiscalDecimal;
@@ -95,5 +99,11 @@ $partial = $states->calculate(43);
 $pending = $states->calculate(42);
 $assert($liquidated['status']==='paid' && $liquidated['paid']==='1044.000000' && $liquidated['credited']==='116.000000' && $liquidated['balance']==='0.000000', 'Pago 1044 más nota autorizada 116 liquida administrativamente la venta.');
 $assert($partial['status']==='partially_paid' && $partial['balance']==='580.000000' && $pending['status']==='not_paid', 'Estados financiero parcial y pendiente siguen separados del estado fiscal.');
+$labelInput = static fn(string $status, string $paid, string $credit): object => (object) ['status'=>$status,'due_date'=>date('Y-m-d', strtotime('+1 year')),'invoice_value'=>'1160.000000','payment_received'=>$paid,'credit_note_applied'=>$credit];
+$riseConfig = config('Rise');
+$riseConfig->app_settings_array['timezone'] = 'UTC';
+$settledLabel = get_invoice_status_label($labelInput('partially_paid','1044.000000','116.000000'), false);
+$partialLabel = get_invoice_status_label($labelInput('partially_paid','580.000000','0.000000'), false);
+$assert($settledLabel==='fully_paid' && $partialLabel==='partially_paid', 'La etiqueta compartida usa pagos más notas autorizadas y conserva REP como estado independiente.');
 
-echo "TOTAL PASS=7 FAIL=0".PHP_EOL;
+echo "TOTAL PASS=8 FAIL=0".PHP_EOL;

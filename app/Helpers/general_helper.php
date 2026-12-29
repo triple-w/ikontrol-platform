@@ -706,24 +706,21 @@ if (!function_exists('get_invoice_status_label')) {
         if ($invoice_info->status == "cancelled") {
             $invoice_status_class = "bg-danger";
             $status = "cancelled";
-        } else if ($invoice_info->status == "credited") {
-            $invoice_status_class = "bg-danger";
-            $status = "credited";
-        } else if ($invoice_info->status != "draft" && $invoice_info->due_date < $now && $invoice_info->payment_received < $invoice_value - $tolarance) {
-            $invoice_status_class = "bg-danger";
-            $status = "overdue";
-        } else if ($invoice_info->status !== "draft" && $invoice_info->payment_received <= 0) {
-            $invoice_status_class = "bg-warning";
-            $status = "not_paid";
-        } else if ($invoice_info->payment_received * 1 && $invoice_info->payment_received >= $invoice_value - $tolarance) {
-            $invoice_status_class = "bg-success";
-            $status = "fully_paid";
-        } else if ($invoice_info->payment_received > 0 && $invoice_info->payment_received < $invoice_value - $tolarance) {
-            $invoice_status_class = "bg-primary";
-            $status = "partially_paid";
         } else if ($invoice_info->status === "draft") {
             $invoice_status_class = "bg-secondary";
             $status = "draft";
+        } else if (((float) ($invoice_info->payment_received ?? 0) + (float) ($invoice_info->credit_note_applied ?? 0)) >= $invoice_value - $tolarance) {
+            $invoice_status_class = "bg-success";
+            $status = "fully_paid";
+        } else if ($invoice_info->due_date < $now && ((float) ($invoice_info->payment_received ?? 0) + (float) ($invoice_info->credit_note_applied ?? 0)) < $invoice_value - $tolarance) {
+            $invoice_status_class = "bg-danger";
+            $status = "overdue";
+        } else if (((float) ($invoice_info->payment_received ?? 0) + (float) ($invoice_info->credit_note_applied ?? 0)) <= 0) {
+            $invoice_status_class = "bg-warning";
+            $status = "not_paid";
+        } else {
+            $invoice_status_class = "bg-primary";
+            $status = "partially_paid";
         }
 
         $invoice_status = "<span class='mt0 badge $invoice_status_class $extra_classes'>" . app_lang($status) . "</span>";
