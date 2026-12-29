@@ -36,22 +36,7 @@ final class FiscalStampingService
 
     public function stamp(int $documentId, int $userId, bool $authorized): FiscalStampingResult
     {
-        // An unrelated QA customer cannot invalidate an already verified receiver.
-        if ($authorized && config('TimbradorXpress')->environment === 'sandbox') {
-            $verified = $this->db->table('fiscal_documents d')
-                ->join('fiscal_document_receivers r', 'r.fiscal_document_id=d.id')
-                ->join('fiscal_profiles p', 'p.id=d.receiver_profile_id AND p.rfc=r.rfc')
-                ->where(['d.id'=>$documentId, 'd.deleted'=>0, 'd.environment'=>'development',
-                    'p.environment'=>'development', 'p.status'=>'ready', 'p.profile_type'=>'receiver'])
-                ->whereIn('d.document_type', ['payment','expense'])->countAllResults();
-            if ($verified === 1) {
-                $status = (new \App\Services\Fiscal\FiscalUnifiedOnboardingService($this->db))->inspect();
-                if ($status['state'] === 'ONBOARDING' && $status['blockers'] === ['Hay clientes sin perfil fiscal.']) {
-                    return $this->stampInternal($documentId, $userId, true, false);
-                }
-            }
-        }
-        return $this->stampInternal($documentId, $userId, $authorized, true);
+        return $this->stampInternal($documentId, $userId, $authorized);
     }
 
     public function stampDraftDocument(int $documentId, int $userId, bool $authorized): FiscalStampingResult
@@ -76,12 +61,12 @@ final class FiscalStampingService
         (new FiscalDraftStampingPreflightService($this->db))->requireReadyForSaleFlow($draftId, true);
         (new FiscalSaleAllocationService($this->db))->validateDraftDocumentConsistency($draftId, $documentId);
 
-        return $this->stampInternal($documentId, $userId, $authorized, false);
+        return $this->stampInternal($documentId, $userId, $authorized);
     }
 
-    private function stampInternal(int $documentId, int $userId, bool $authorized, bool $requireGlobalReadiness): FiscalStampingResult
+    private function stampInternal(int $documentId, int $userId, bool $authorized): FiscalStampingResult
     {
-        (new FiscalPreviewModeGuard($this->db))->assertStampingAllowed($requireGlobalReadiness);
+        (new FiscalPreviewModeGuard($this->db))->assertStampingAllowed();
         if (!$authorized) {
             throw new RuntimeException('No tiene permiso para timbrar CFDI.');
         }

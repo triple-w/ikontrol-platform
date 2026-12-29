@@ -46,6 +46,7 @@ foreach([
 ]as$scenario=>$expected){$response=(new FakePacAdapter($scenario,'<xml/>'))->getStampStatus([]);$assert(FiscalStampReconciliationService::classifyResponse($response)===$expected,'Conciliacion fake clasifica '.$expected.'.');}
 
 $stamping=file_get_contents(APPPATH.'Services/Fiscal/Pac/FiscalStampingService.php');
+$guard=file_get_contents(APPPATH.'Services/Fiscal/FiscalPreviewModeGuard.php');
 $lifecycle=file_get_contents(APPPATH.'Services/Fiscal/FiscalPreparedDocumentLifecycleService.php');
 $reconciliation=file_get_contents(APPPATH.'Services/Fiscal/Pac/FiscalStampReconciliationService.php');
 $wallet=file_get_contents(APPPATH.'Services/Fiscal/Stamps/FiscalStampAccountService.php');
@@ -56,6 +57,8 @@ $assert(str_contains($reconciliation,"table('fiscal_document_issuers')")&&str_co
 $assert(str_contains($wallet,'STAMP_RELEASE_NOT_SAFE')&&str_contains($wallet,'RECONCILIATION_RELEASE_NOT_DEFINITIVE'),'16/17/18. Wallet impide release incierto y exige cierre definitivo.');
 $assert(str_contains($wallet,'stamp-consumption:{$stamp}')&&str_contains($wallet,'stamp-reconciliation-consumption:{$stamp}'),'19. Consumos normal y conciliado tienen claves idempotentes independientes.');
 $assert(str_contains($migration,"'pac_endpoint'")&&str_contains($migration,"'request_sent'")&&str_contains($migration,"'transport_opened_at'"),'20. Schema preserva endpoint y evidencia del transporte sin backfill inventado.');
+$assert(!str_contains($guard,'FiscalUnifiedOnboardingService')&&str_contains($stamping,'FiscalDraftStampingPreflightService'),'21. El timbrado no bloquea por readiness global y conserva preflight fiscal por documento.');
+$assert(!str_contains($stamping,'Hay clientes sin perfil fiscal.'),'22. No hay excepcion especial por ambiente o tipo de documento para clientes incompletos ajenos.');
 
 echo PHP_EOL."{$passed} passed, {$failed} failed.".PHP_EOL;
 exit($failed?1:0);

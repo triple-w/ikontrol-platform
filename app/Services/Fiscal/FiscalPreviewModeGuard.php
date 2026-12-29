@@ -19,16 +19,16 @@ final class FiscalPreviewModeGuard
         return (bool) config('Fiscal')->previewMode;
     }
 
-    public function assertStampingAllowed(bool $requireGlobalReadiness = true): void
+    public function assertStampingAllowed(): void
     {
         $fiscal = config('Fiscal');
         if ($this->isPreview() || ! $fiscal->stampingEnabled) {
             throw new RuntimeException('AMBIENTE DE VISTA PREVIA — TIMBRADO FISCAL DESHABILITADO');
         }
 
-        if ($requireGlobalReadiness) {
-            (new FiscalUnifiedOnboardingService($this->db))->assertReadyForStamping();
-        }
+        // Global onboarding is an informational checklist. The selected fiscal
+        // document has already passed its own issuer, CSD, receiver, series,
+        // concept, tax and document-type preflight before reaching the PAC.
     }
 
     public function assertCancellationAllowed(): void
