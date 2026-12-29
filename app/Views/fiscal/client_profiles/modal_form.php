@@ -16,8 +16,20 @@
         </div>
     <?php } ?>
 
-    <div class="form-group row"><label class="col-md-3"><?php echo app_lang('tax_regime'); ?></label><div class="col-md-9"><?php echo form_dropdown('tax_regime_id', $regimes, $model_info->tax_regime_id, "class='select2 form-control'"); ?></div></div>
-    <div class="form-group row"><label class="col-md-3"><?php echo app_lang('default_cfdi_use'); ?></label><div class="col-md-9"><?php echo form_dropdown('default_cfdi_use_id', $uses, $model_info->default_cfdi_use_id, "class='select2 form-control'"); ?></div></div>
+    <div class="form-group row"><label class="col-md-3"><?php echo app_lang('tax_regime'); ?></label><div class="col-md-9">
+        <select name="tax_regime_id" class="select2 form-control fiscal-person-option">
+            <option value="">-</option><?php foreach ($regime_options as $option) { ?>
+                <option value="<?php echo (int) $option->id; ?>" data-individual="<?php echo (int) $option->applies_to_individual; ?>" data-company="<?php echo (int) $option->applies_to_company; ?>" <?php echo (string)$model_info->tax_regime_id === (string)$option->id ? 'selected' : ''; ?>><?php echo esc($option->code . ' ' . $option->description); ?></option>
+            <?php } ?>
+        </select><div class="small text-danger fiscal-option-warning" data-field="tax_regime_id" style="display:none"></div>
+    </div></div>
+    <div class="form-group row"><label class="col-md-3"><?php echo app_lang('default_cfdi_use'); ?></label><div class="col-md-9">
+        <select name="default_cfdi_use_id" class="select2 form-control fiscal-person-option">
+            <option value="">-</option><?php foreach ($use_options as $option) { ?>
+                <option value="<?php echo (int) $option->id; ?>" data-individual="<?php echo (int) $option->applies_to_individual; ?>" data-company="<?php echo (int) $option->applies_to_company; ?>" <?php echo (string)$model_info->default_cfdi_use_id === (string)$option->id ? 'selected' : ''; ?>><?php echo esc($option->code . ' ' . $option->description); ?></option>
+            <?php } ?>
+        </select><div class="small text-danger fiscal-option-warning" data-field="default_cfdi_use_id" style="display:none"></div>
+    </div></div>
 
     <hr>
     <div class="d-flex justify-content-between align-items-center mb15">
@@ -57,6 +69,27 @@
 $(document).ready(function () {
     $('#fiscal-profile-form').appForm({onSuccess: function () { location.reload(); }});
     $('#fiscal-profile-form .select2').select2();
+    function filterPersonCatalogs() {
+        var rfc = ($('#fiscal-profile-form [name="rfc"]').val() || '').trim().toUpperCase();
+        var generic = rfc === 'XAXX010101000' || rfc === 'XEXX010101000';
+        var type = generic ? null : (rfc.length === 12 ? 'company' : (rfc.length === 13 ? 'individual' : null));
+        $('#fiscal-profile-form .fiscal-person-option').each(function () {
+            var select = $(this), selected = select.find('option:selected'), warning = select.siblings('.fiscal-option-warning');
+            select.find('option').each(function () {
+                var option = $(this), applicability = type ? option.attr('data-' + type) : null;
+                var compatible = applicability === null || applicability === undefined || applicability === '1';
+                option.prop('disabled', !compatible && !option.is(':selected'));
+            });
+            var selectedApplicable = !type || selected.val() === '' || selected.attr('data-' + type) === undefined || selected.attr('data-' + type) === '1';
+            warning.toggle(!!type && !selectedApplicable).text(select.attr('name') === 'tax_regime_id'
+                ? 'El régimen seleccionado no corresponde al tipo de persona indicado por el RFC.'
+                : 'La clave de Uso CFDI seleccionada no corresponde al tipo de persona indicado por el RFC.');
+            select.trigger('change.select2');
+        });
+    }
+    $('#fiscal-profile-form [name="rfc"]').on('input change', filterPersonCatalogs);
+    $('#fiscal-profile-form .fiscal-person-option').on('change', filterPersonCatalogs);
+    filterPersonCatalogs();
     $('#copy-commercial-address').on('click', function () {
         var commercial = <?php echo json_encode([
             'fiscal_street' => $client_info->address ?? '',

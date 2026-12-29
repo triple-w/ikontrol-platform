@@ -39,11 +39,11 @@ class App extends BaseConfig {
     private function set_supported_languages() {
         if(count($this->supportedLocales)) return ;
         $language_dropdown = array();
-        $dir = "./app/Language/";
+        $dir = APPPATH . 'Language/';
         if (is_dir($dir)) {
             if ($dh = opendir($dir)) {
                 while (($file = readdir($dh)) !== false) {
-                    if ($file && $file != "." && $file != ".." && $file != "index.html" && $file != ".gitkeep" && $file != ".DS_Store") {
+                    if (is_file($dir . $file . '/default_lang.php') && $file[0] !== '.') {
                         array_push($language_dropdown, $file);
                     }
                 }

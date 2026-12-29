@@ -82,14 +82,12 @@ final class FiscalDraftStampingService
             else if(!$this->db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$documentId)->countAllResults())$this->materializer->reconcileLocalDocumentCurrencyTotals($documentId);
             // Exact final gate before signing, stamp reservation, and PAC transport.
             $this->allocations->validateDraftDocumentConsistency($draftId, $documentId);
-            $signature=$this->db->table('fiscal_document_signatures')->where([
-                'fiscal_document_id'=>$documentId,'signature_verified'=>1,'xsd_status'=>'valid',
-            ])->orderBy('id','DESC')->get(1)->getRow();
+            $signature = $this->activeSignature($documentId);
             if(!$signature){
                 $preXmlArtifact=$this->db->table('fiscal_document_artifacts')->where([
                     'fiscal_document_id'=>$documentId,'artifact_type'=>'pre_xml',
-                    'validation_status'=>'valid','superseded_at'=>null,
-                ])->orderBy('id','DESC')->get(1)->getRow();
+                    'superseded_at'=>null,
+                ])->whereIn('validation_status',['valid','schema_unavailable'])->orderBy('id','DESC')->get(1)->getRow();
                 if(!$preXmlArtifact){
                     $preXml=$this->preXml->generate($documentId,$userId,true);
                     $preXmlArtifact=$preXml['artifact'];
@@ -167,17 +165,36 @@ final class FiscalDraftStampingService
         log_message('error','CFDI_POST_STAMP_LOCAL_FAILURE {detail}',['detail'=>json_encode(['draft_id'=>$draftId,'fiscal_document_id'=>$documentId,'stage'=>$stage,'exception_class'=>get_class($error),'exception_message'=>$error->getMessage()],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)]);
         $this->audit($draftId,$userId,'post_stamp_local_failure',['document_id'=>$documentId,'stage'=>$stage,'exception_class'=>get_class($error)]);
     }
+    private function activeSignature(int $documentId): ?object
+    {
+        $signatures = $this->db->table('fiscal_document_signatures')->where([
+            'fiscal_document_id' => $documentId, 'signature_verified' => 1,
+        ])->whereIn('xsd_status', ['valid', 'schema_unavailable'])->orderBy('id', 'DESC')->get()->getResult();
+        foreach ($signatures as $signature) {
+            $artifact = $this->db->table('fiscal_document_artifacts')->select('id')
+                ->where([
+                    'id' => (int) $signature->signed_xml_artifact_id,
+                    'fiscal_document_id' => $documentId,
+                    'artifact_type' => 'signed_xml',
+                    'superseded_at' => null,
+                ])->get(1)->getRow();
+            if ($artifact) return $signature;
+        }
+        return null;
+    }
     private function activeCertificate(int $documentId): object
     {
         $document = $this->db->table('fiscal_documents')->select('issuer_profile_id')
             ->where('id', $documentId)->get(1)->getRow();
-        $now = get_current_utc_time();
-        $certificate = $this->db->table('fiscal_issuer_certificates')
-            ->where(['issuer_profile_id' => $document->issuer_profile_id, 'status' => 'valid', 'deleted' => 0])
-            ->where('valid_from <=', $now)->where('valid_to >=', $now)
-            ->orderBy('valid_to', 'DESC')->get(1)->getRow();
-        if (!$certificate) throw new RuntimeException('El emisor no tiene un CSD utilizable.');
-        return $certificate;
+        $issuerSnapshot = $this->db->table('fiscal_document_issuers')->select('rfc')
+            ->where('fiscal_document_id', $documentId)->get(1)->getRow();
+        if (!$document || !$issuerSnapshot || trim((string) $issuerSnapshot->rfc) === '') {
+            throw new RuntimeException('El documento no conserva la identidad fiscal congelada del emisor.');
+        }
+        $issuer = (object) ['id'=>$document->issuer_profile_id, 'rfc'=>$issuerSnapshot->rfc];
+        $selection = (new FiscalCsdReadinessService($this->db))->inspect($issuer);
+        if (!$selection['ready']) throw new RuntimeException($selection['label']);
+        return $selection['certificate'];
     }
 
     private function setDraftState(int $draftId, string $status, int $userId): void

@@ -61,6 +61,7 @@ final class FiscalPacCreditService
         return $parsed + [
             'provider' => 'timbradorxpress',
             'environment' => $environment,
+            'http_status' => $httpStatus,
             'consulted_at' => $consultedAt,
             'consultation_id' => $consultationId,
         ];
@@ -68,15 +69,19 @@ final class FiscalPacCreditService
 
     public function parse(string $body, int $httpStatus): array
     {
-        if ($body === '' || strlen($body) > 1048576) throw new RuntimeException('Respuesta de créditos vacía o excesiva.');
-        try {$outer = json_decode($body, true, 16, JSON_THROW_ON_ERROR);} catch (Throwable) {
-            throw new RuntimeException('La respuesta de créditos no es JSON válido.');
+        if ($body === '' || strlen($body) > 1048576) {
+            throw new RuntimeException("TimbradorXpress DEV respondió HTTP {$httpStatus} con cuerpo vacío o excesivo.");
         }
-        if (!is_array($outer)) throw new RuntimeException('La respuesta de créditos no es un objeto.');
+        try {$outer = json_decode($body, true, 16, JSON_THROW_ON_ERROR);} catch (Throwable) {
+            throw new RuntimeException("TimbradorXpress DEV respondió HTTP {$httpStatus} con un cuerpo que no es JSON válido.");
+        }
+        if (!is_array($outer)) throw new RuntimeException("TimbradorXpress DEV respondió HTTP {$httpStatus} con una estructura inválida.");
         $code = isset($outer['code']) && is_scalar($outer['code']) ? trim((string) $outer['code']) : null;
         $message = isset($outer['message']) && is_scalar($outer['message']) ? $this->sanitize((string) $outer['message']) : '';
         if ($httpStatus < 200 || $httpStatus >= 300 || !in_array($code, ['200', '210'], true)) {
-            throw new RuntimeException($message ?: 'El PAC rechazó la consulta de créditos.');
+            throw new RuntimeException('TimbradorXpress DEV respondió HTTP ' . $httpStatus
+                . ', código ' . ($code ?? 'ausente') . ': '
+                . ($message !== '' ? $message : 'el proveedor rechazó la consulta de créditos.'));
         }
         $data = $outer['data'] ?? null;
         if (is_string($data)) {
@@ -94,7 +99,9 @@ final class FiscalPacCreditService
                 }
             }
         }
-        if ($credits === null || $credits < 0) throw new RuntimeException('El PAC no devolvió un saldo entero reconocible.');
+        if ($credits === null || $credits < 0) throw new RuntimeException('TimbradorXpress DEV devolvió HTTP '
+            . $httpStatus . ', código ' . ($code ?? 'ausente') . ', pero no un saldo entero reconocible: '
+            . ($message !== '' ? $message : 'respuesta incompleta.'));
         return ['available_credits' => $credits, 'provider_code' => $code, 'provider_message' => $message];
     }
 

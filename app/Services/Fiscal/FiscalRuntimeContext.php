@@ -93,6 +93,13 @@ final class FiscalRuntimeContext
 
     public static function assertPacOperational(object $fiscal, object $pac): array
     {
+        if ($pac instanceof TimbradorXpress) {
+            if (($fiscal->pacAdapter ?? '') !== 'timbradorxpress'
+                || ($fiscal->runtimeMode ?? '') !== ($pac->environment === 'sandbox' ? 'integration' : 'production')) {
+                throw new RuntimeException('PAC_RUNTIME_MISMATCH');
+            }
+            $pac->assertTransport();
+        }
         $context = self::from($fiscal, $pac);
         if (!$context['operational']) throw new RuntimeException($context['errors'][0] ?? 'La operación fiscal no está habilitada.');
         return $context;

@@ -185,6 +185,8 @@ final class FiscalDraftWorkflowService
         $regime=$receiver?$this->db->table('sat_tax_regimes')->where('id',$receiver->tax_regime_id)->get(1)->getRow():null;
         $issuerRegime=$issuer?$this->db->table('sat_tax_regimes')->where('id',$issuer->tax_regime_id)->get(1)->getRow():null;
         $cfdiUseCode=strtoupper(trim((string)($input['cfdi_use_code']??'')));
+        $receiverForGlobal=(array)$receiver+['tax_regime_code'=>(string)($regime->code??'')];
+        if((new FiscalGlobalInformationService())->isRequired($receiverForGlobal,$cfdiUseCode,'I'))$cfdiUseCode='S01';
         $cfdiUse=$cfdiUseCode!==''?$this->db->table('sat_cfdi_uses')->where(['code'=>$cfdiUseCode,'is_active'=>1])->get(1)->getRow():null;
         if(!$cfdiUse&&$receiver?->default_cfdi_use_id)$cfdiUse=$this->db->table('sat_cfdi_uses')->where(['id'=>$receiver->default_cfdi_use_id,'is_active'=>1])->get(1)->getRow();
         $seriesId=(int)($input['fiscal_series_id']??0);

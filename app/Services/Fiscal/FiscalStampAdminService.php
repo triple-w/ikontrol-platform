@@ -19,7 +19,7 @@ final class FiscalStampAdminService
     public function getAccounts(): array
     {
         $profiles = $this->db->table('fiscal_profiles')
-            ->select('id,rfc,legal_name,environment,status,deleted')
+            ->select('id,rfc,legal_name,environment,status')
             ->where('profile_type', 'issuer')->orderBy('id')->get()->getResult();
         $balances = new FiscalStampBalanceService($this->db, $this->accounts);
         $rows = [];

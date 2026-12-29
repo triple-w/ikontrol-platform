@@ -42,7 +42,7 @@ final class FiscalRuntimeDiagnosticService
             'stamping_operational' => $pacOperational && $stampingEnabled,
             'context_id' => 'fctx-' . substr(hash('sha256', (string) json_encode($safeIdentity, JSON_UNESCAPED_SLASHES)), 0, 20),
             'provider_host' => (string) (parse_url((string) ($context['pac_endpoint'] ?? ''), PHP_URL_HOST) ?: ''),
-            'stamping_operation' => ($context['pac_provider'] ?? '') === 'timbradorxpress' ? 'timbrarConSello' : 'fake',
+            'stamping_operation' => ($context['pac_provider'] ?? '') === 'timbradorxpress' ? 'timbrar' : 'fake',
             'production_disabled' => ($context['fiscal_environment'] ?? '') !== 'production'
                 && empty($pac->productionEnabled),
             'provider_cost_policy' => 'NOT_VERIFIED',

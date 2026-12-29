@@ -101,12 +101,12 @@
                     sortable: false
                 },
                 {
-                    title: 'Precio sin impuestos',
+                    title: <?= json_encode(app_lang('sale_ui_net_price')) ?>,
                     "class": "text-right w15p",
                     sortable: false
                 },
                 {
-                    title: 'Impuestos',
+                    title: <?= json_encode(app_lang('sale_ui_taxes')) ?>,
                     "class": "text-right w85",
                     sortable: false
                 },

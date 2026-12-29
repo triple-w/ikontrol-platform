@@ -14,8 +14,8 @@ final class FiscalIntegrationStatusService
         $series=$issuer?$this->db->table('fiscal_series')->where(['issuer_profile_id'=>$issuer->id,'environment'=>$environment,'is_active'=>1,'deleted'=>0])->whereIn('document_type',['ingreso','I'])->orderBy('is_default','DESC')->get(1)->getRow():null;
         $certificate=$issuer?$this->db->table('fiscal_issuer_certificates')->where(['issuer_profile_id'=>$issuer->id,'status'=>'valid','deleted'=>0])->orderBy('valid_to','DESC')->get(1)->getRow():null;
         $csdValid=false;$rfcMatch=false;
-        $keyExportable=false;
-        try{if($certificate){$password=(new CsdCertificateSecretService($this->db))->passwordForSigning((int)$certificate->id,0);$csd=new CsdCertificateService($this->db);$material=$csd->certificateMaterial($certificate);$key=$csd->openPrivateKey($material['private_key_bytes'],$password);$pem=$csd->exportPrivateKeyPem($key);$keyExportable=$pem!=='';unset($password,$material,$key,$pem);$now=date('Y-m-d H:i:s');$csdValid=$certificate->valid_from<=$now&&$certificate->valid_to>=$now;$rfcMatch=strtoupper((string)$certificate->certificate_rfc)===strtoupper((string)$issuer->rfc);}}catch(Throwable){}
+        $keyAvailable=false;
+        try{if($certificate){$password=(new CsdCertificateSecretService($this->db))->passwordForSigning((int)$certificate->id,0);$csd=new CsdCertificateService($this->db);$material=$csd->certificateMaterial($certificate);$key=$csd->openPrivateKey($material['private_key_bytes'],$password);$keyAvailable=$key instanceof \OpenSSLAsymmetricKey || is_resource($key);unset($password,$material,$key);$now=date('Y-m-d H:i:s');$csdValid=$certificate->valid_from<=$now&&$certificate->valid_to>=$now;$rfcMatch=strtoupper((string)$certificate->certificate_rfc)===strtoupper((string)$issuer->rfc);}}catch(Throwable){}
         $template=null;
         $pdfProvider=$pdf->provider;
         try{$template=(new Pdf\FiscalPdfTemplateResolver($this->db))->resolve((int)($issuer->id??0),$pdfProvider,'I')->templateCode;}catch(Throwable){}
@@ -35,13 +35,13 @@ final class FiscalIntegrationStatusService
         $checks=[
             'runtime_mode'=>$context['runtime_mode'],'fiscal_environment'=>$context['fiscal_environment'],
             'pac_adapter'=>$context['pac_provider'],'allow_real_pac'=>$context['real_pac_allowed'],
-            'pac_environment'=>$context['transport_environment'],'environment_contract_coherent'=>$context['coherent'],'pac_endpoint'=>$context['pac_endpoint']?$context['pac_endpoint'].'timbrarConSello':null,
+            'pac_environment'=>$context['transport_environment'],'environment_contract_coherent'=>$context['coherent'],'pac_endpoint'=>$context['pac_endpoint']?$context['pac_endpoint'].'timbrar':null,
             'pac_api_key_configured'=>$context['pac_configured'],'pac_api_key_development_configured'=>$environment==='development'&&$context['pac_configured'],
             'fiscal_context_id'=>(new FiscalRuntimeDiagnosticService())->inspect($f,$pac)['context_id'],
             'credits_known'=>'not_queried','issuer_configured'=>(bool)$issuer,
             'issuer_id'=>$issuer?->id,'issuer_rfc_masked'=>$issuer?$this->mask((string)$issuer->rfc):null,
             'series_configured'=>(bool)$series,'series_test_configured'=>(bool)$series,'series_id'=>$series?->id,'series_name'=>$series?->series,
-            'csd_active'=>(bool)$certificate,'csd_valid'=>$csdValid,'csd_rfc_matches'=>$rfcMatch,'csd_transport_key_exportable'=>$keyExportable,
+            'csd_active'=>(bool)$certificate,'csd_valid'=>$csdValid,'csd_rfc_matches'=>$rfcMatch,'csd_local_key_available'=>$keyAvailable,
             'soap_client'=>class_exists(\SoapClient::class),'curl'=>extension_loaded('curl'),
             'pdf_provider'=>$pdf->provider,'pdf_enabled'=>$pdf->enabled,
             'pdf_wsdl_configured'=>$pdf->wsdl!=='','pdf_user_configured'=>$pdf->username!=='',
@@ -57,7 +57,7 @@ final class FiscalIntegrationStatusService
             'active_inflight_attempts_global'=>$inflightGlobal,
             'status_draft_id'=>$draftId,'status_document_id'=>$documentId?:null,
         ];
-        $pacReady=$context['operational']&&$issuer&&$series&&$csdValid&&$rfcMatch&&$keyExportable
+        $pacReady=$context['operational']&&$issuer&&$series&&$csdValid&&$rfcMatch&&$keyAvailable
             &&($context['pac_provider']==='fake'
                 ?$f->allowsLabFakePac()
                 :$context['pac_provider']==='timbradorxpress'&&$checks['pac_api_key_configured']&&$checks['curl']);

@@ -220,6 +220,8 @@ LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $pa
         $result->total_paid = is_null($payment->total_paid) ? 0 : $payment->total_paid;
         $result->balance_due = \App\Services\FinancialMoney::subtract(\App\Services\FinancialMoney::fromDatabase($result->invoice_total),\App\Services\FinancialMoney::fromDatabase($result->total_paid));
 
+        $credit = (new \App\Services\Fiscal\CreditNoteBalanceService($this->db))->creditedSaleAmount((int)$invoice_id);
+        $result->balance_due = \App\Services\FinancialMoney::subtract($result->balance_due, \App\Services\FinancialMoney::fromDatabase($credit));
         return $result;
     }
 

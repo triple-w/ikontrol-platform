@@ -149,7 +149,7 @@ final class Stamping extends Security_Controller
         catch(Throwable$e){log_message('warning','Fiscal PDF generation blocked for document {document}: {type}',['document'=>$id,'type'=>get_class($e)]);echo json_encode(['success'=>false,'status'=>'blocked','message'=>$this->pdfExceptionMessage($e),'csrf'=>['name'=>csrf_token(),'hash'=>csrf_hash()]],JSON_UNESCAPED_UNICODE);}
     }
 
-    public function regeneratePdf($documentId = 0): void
+    public function regeneratePdf($documentId = 0): \CodeIgniter\HTTP\ResponseInterface
     {
         $id = (int) $documentId;
         $this->guardDocumentAny($id, ['fiscal_pdf_generate']);
@@ -162,7 +162,7 @@ final class Stamping extends Security_Controller
                 'download_url' => $result->pdfAvailable ? get_uri('fiscal/documents/'.$id.'/pdf/download') : null,
                 'csrf' => ['name'=>csrf_token(),'hash'=>csrf_hash()],
             ];
-            $this->response->setContentType('application/json')->setJSON($payload)->send();
+            return $this->response->setStatusCode($result->success ? 200 : 422)->setContentType('application/json')->setJSON($payload);
         } catch (Throwable $error) {
             log_message('warning', 'Fiscal PDF regeneration blocked for document {document}: {type}', ['document'=>$id,'type'=>get_class($error)]);
             $payload = [
@@ -170,19 +170,25 @@ final class Stamping extends Security_Controller
                 'configure_url'=>in_array($error->getMessage(), ['FISCAL_PDF_TEMPLATE_INVALID','FISCAL_PDF_TEMPLATE_MISSING'], true) ? get_uri('fiscal/pdf-templates') : null,
                 'csrf'=>['name'=>csrf_token(),'hash'=>csrf_hash()],
             ];
-            $this->response->setStatusCode(422)->setContentType('application/json')->setJSON($payload)->send();
+            return $this->response->setStatusCode(422)->setContentType('application/json')->setJSON($payload);
         }
     }
     private function pdfExceptionMessage(Throwable $e):string
     {
         $message=$e->getMessage();
         if(str_starts_with($message,'FISCAL_PDF_XML_INVALID:'))return 'No se puede generar el PDF porque el XML timbrado está incompleto o dañado. Detalle: '.trim(substr($message,strlen('FISCAL_PDF_XML_INVALID:')));
+        if(in_array($message,['FISCAL_PDF_EXTERNAL_DISABLED','FISCAL_PDF_DISABLED'],true)&&$this->isLocalLabRequest()){
+            $labMessage=$this->localLabPdfConfigurationMessage();if($labMessage!==null)return$labMessage;
+        }
         return match($message){
             'FISCAL_PDF_STAMPED_XML_MISSING','FISCAL_PDF_STAMP_REQUIRED'=>'No existe XML timbrado para regenerar el PDF.',
             'FISCAL_PDF_UUID_MISSING'=>'UUID no encontrado en el XML.',
             'FISCAL_PDF_TEMPLATE_INVALID','FISCAL_PDF_TEMPLATE_MISSING'=>'No existe una plantilla PDF configurada para este tipo de documento. Configure una plantilla antes de regenerar el PDF.',
             'FISCAL_PDF_DISABLED','FISCAL_PDF_EXTERNAL_DISABLED','FISCAL_PDF_PRODUCTION_BLOCKED'=>'Servicio PDF deshabilitado.',
             'FISCAL_PDF_CREDENTIALS_MISSING'=>'Credenciales PDF no configuradas.',
+            'FISCAL_PDF_WSDL_IS_REST_ENDPOINT'=>'La URL configurada es el endpoint REST de timbrado, no un WSDL SOAP de PDF. No se envio una solicitud de generacion.',
+            'FISCAL_PDF_WSDL_INVALID'=>'La direccion configurada no identifica un WSDL SOAP. No se envio una solicitud de generacion.',
+            'FISCAL_PDF_OPERATION_MISSING'=>'El WSDL no publica generarPDF. No se envio una solicitud de generacion; solicite al proveedor el WSDL DEV de WSTools33.',
             'FISCAL_PDF_INSECURE_ENDPOINT','FISCAL_PDF_HOST_NOT_ALLOWED'=>'No fue posible conectar con el proveedor.',
             default=>'No fue posible generar el PDF.',
         };
@@ -190,12 +196,52 @@ final class Stamping extends Security_Controller
 
     private function pdfResultMessage(?string $code,?string $providerMessage,string $status):string
     {
+        if ($code === 'HTTP' && strcasecmp(trim((string)$providerMessage), 'Forbidden') === 0) {
+            return 'WSTools33 rechazó el acceso al PDF. Verifica los permisos del servicio. El XML y el UUID se conservan.';
+        }
+        $safeMessage=$this->sanitizePdfProviderMessage((string)$providerMessage);
+        if($status==='transport_not_sent'){
+            if(stripos($safeMessage,'SOAP-ERROR: Parsing WSDL')!==false)return 'No se envio una solicitud PDF: PHP no pudo cargar el WSDL configurado. Verifique que sea el WSDL SOAP DEV de WSTools33 y no la URL REST de timbrado.';
+            return 'No se envio una solicitud de generacion PDF. '.($safeMessage?:'Revise la configuracion o conectividad del servicio PDF.');
+        }
+        if($status==='unknown')return 'No se pudo confirmar el resultado de generarPDF. '.$safeMessage;
+        if($code==='210'&&$safeMessage!==''&&stripos($safeMessage,'sin PDF')!==false)return 'WSTools33 devolvio codigo 210 sin contenido PDF. '.$safeMessage;
+        if($code==='210')return 'WSTools33 indico exito, pero el contenido PDF no paso la validacion. '.$safeMessage;
+        if($code!==null)return 'WSTools33 respondio con codigo '.$code.($safeMessage!==''?': '.$safeMessage:'.');
+        if($safeMessage!=='')return 'No se recibio un codigo PDF valido: '.$safeMessage;
         $suffix=$code?' Código PAC: '.$code.'.':'';
         if($status==='unknown')return 'No fue posible conectar con el proveedor.'.$suffix;
         if($code==='210'&&$providerMessage&&str_contains($providerMessage,'no devolvió'))return 'El proveedor respondió sin PDF.'.$suffix;
         if($code==='210')return 'El PDF recibido no es válido.'.$suffix;
         if(!$code)return 'El proveedor respondió sin PDF.';
         return 'El proveedor rechazó la generación.'.$suffix;
+    }
+
+    private function sanitizePdfProviderMessage(string$message):string
+    {
+        $message=strip_tags($message);
+        $message=(string)preg_replace('/-----BEGIN [^-]+-----.*?-----END [^-]+-----/s','[material protegido]',$message);
+        $message=(string)preg_replace('/\\b(api[-_ ]?key|password|passwd|secret|authorization)\\b\\s*[:=]\\s*[^\\s,;]+/i','$1=[redactado]',$message);
+        $message=trim((string)preg_replace('/[\\x00-\\x1F\\x7F]+/u',' ',$message));
+        return mb_substr($message,0,500);
+    }
+
+    private function localLabPdfConfigurationMessage():?string
+    {
+        $path=ROOTPATH.'writable/fiscal-lab/timbradorxpress-dev.json';
+        $settings=is_file($path)&&!is_link($path)?json_decode((string)file_get_contents($path),true):[];
+        if(!is_array($settings))return'La configuracion privada PDF DEV no se pudo leer.';
+        $wsdl=trim((string)($settings['pdf_wsdl']??''));$parts=parse_url($wsdl);
+        if(is_array($parts)&&str_starts_with(strtolower(rtrim((string)($parts['path']??''),'/')),'/api/rest/servicio'))return'La URL guardada es el endpoint REST de timbrado, no el WSDL SOAP de generacion PDF. No se envio una solicitud PDF.';
+        if($wsdl==='')return'Falta configurar el WSDL SOAP de desarrollo para WSTools33. No se envio una solicitud PDF.';
+        if(trim((string)($settings['pdf_username']??''))===''||(string)($settings['pdf_password']??'')==='')return'Faltan las credenciales independientes del servicio PDF DEV. No se envio una solicitud PDF.';
+        return'El servicio PDF DEV esta deshabilitado porque el endpoint o las credenciales no superaron la validacion.';
+    }
+
+    private function isLocalLabRequest():bool
+    {
+        return filter_var(env('IKONTROL_FISCAL_LAB_INSTANCE',false),FILTER_VALIDATE_BOOL)
+            && in_array((string)($_SERVER['REMOTE_ADDR']??''),['127.0.0.1','::1'],true);
     }
 
     public function satStatus(): void

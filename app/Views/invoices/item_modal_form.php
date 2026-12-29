@@ -49,7 +49,7 @@
                     echo form_input(array(
                         "id" => "invoice_item_quantity",
                         "name" => "invoice_item_quantity",
-                        "value" => $model_info->quantity ? to_decimal_format($model_info->quantity) : "",
+                        "value" => invoice_decimal_field($model_info->quantity),
                         "class" => "form-control",
                         "placeholder" => app_lang('quantity'),
                         "data-rule-required" => true,
@@ -84,7 +84,7 @@
                     echo form_input(array(
                         "id" => "invoice_item_rate",
                         "name" => "invoice_item_rate",
-                        "value" => $model_info->rate ? to_decimal_format($model_info->rate) : "",
+                        "value" => invoice_decimal_field($model_info->rate),
                         "class" => "form-control",
                         "placeholder" => app_lang('rate'),
                         "data-rule-required" => true,

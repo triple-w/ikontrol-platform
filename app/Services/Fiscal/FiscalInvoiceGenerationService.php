@@ -273,24 +273,16 @@ final class FiscalInvoiceGenerationService
 
     private function readyCertificate(int $issuerId, array $input): object
     {
-        $builder = $this->db->table('fiscal_issuer_certificates')->where([
-            'issuer_profile_id' => $issuerId,
-            'status' => 'valid',
-            'deleted' => 0,
-        ]);
-        if (!empty($input['certificate_id'])) {
-            $builder->where('id', (int) $input['certificate_id']);
+        $issuer = $this->db->table('fiscal_profiles')->where([
+            'id'=>$issuerId, 'profile_type'=>'issuer',
+        ])->get(1)->getRow();
+        $statuses = $this->csdStatuses ?? new CsdOperationalStatusService($this->db);
+        $selection = (new FiscalCsdReadinessService($this->db, [$statuses, 'forCertificate']))
+            ->inspect($issuer, !empty($input['certificate_id']) ? (int) $input['certificate_id'] : null);
+        if (!$selection['ready']) {
+            throw new RuntimeException($selection['label']);
         }
-        $certificate = $builder->orderBy('is_default', 'DESC')->orderBy('id', 'DESC')->get(1)->getRow();
-        if (!$certificate) {
-            throw new RuntimeException('No existe un CSD activo para el emisor.');
-        }
-        $status = ($this->csdStatuses ?? new CsdOperationalStatusService($this->db))
-            ->forCertificate($certificate);
-        if (!$status['ready']) {
-            throw new RuntimeException('El CSD requiere configuración antes de generar la factura.');
-        }
-        return $certificate;
+        return $selection['certificate'];
     }
 
     private function projectedResult(object $view, bool $success): FiscalInvoiceGenerationResult

@@ -737,7 +737,7 @@ class Invoices extends Security_Controller {
             $due = to_currency(0, $data->currency_symbol);
             $due_date = "-";
         } else {
-            $due = to_currency($data->invoice_value - $data->payment_received, $data->currency_symbol);
+            $due = to_currency((new \App\Services\PaymentAllocationService(db_connect()))->saleOutstanding((int)$data->id), $data->currency_symbol);
             $due_date = format_to_date($data->due_date, false);
         }
 
@@ -1074,7 +1074,7 @@ class Invoices extends Security_Controller {
         $supplierId=$canEditSupplierCosts?(int)$this->request->getPost('supplier_id'):(int)($storedItem->supplier_id??0);
         if(!$fiscal_only&&$supplierId){$supplier=(new \App\Models\Suppliers_model())->get_one($supplierId);if(!$supplier->id||$supplier->deleted||$supplier->status!=='active'){echo json_encode(['success'=>false,'message'=>'Seleccione un proveedor activo.']);return;}}
         if($fiscal_only){$stored=$this->Invoice_items_model->get_one($id);if(!$stored->id||(int)$stored->invoice_id!==(int)$invoice_id){echo json_encode(['success'=>false,'message'=>'La partida no corresponde a la venta.']);return;}$db=db_connect();try{$json=(new \App\Services\Fiscal\InvoiceItemFiscalOverrideService($db))->fromValidatedInput((array)$this->request->getPost(),(int)$stored->item_id);if(!$json)throw new \InvalidArgumentException('Activa la configuración específica de esta venta.');$db->transBegin();$saved=$this->Invoice_items_model->ci_save(['fiscal_override_json'=>$json],$id);if(!$saved||!$db->transStatus())throw new \RuntimeException(app_lang('error_occurred'));(new \App\Services\Fiscal\CommercialSaleTotalConsistencyService($db))->synchronizeIfCanonical((int)$invoice_id);$db->transCommit();echo json_encode(['success'=>true,'id'=>(int)$id,'invoice_id'=>(int)$invoice_id,'message'=>'Configuración fiscal guardada.']);}catch(\Throwable$e){if(isset($db)){$db->transRollback();$db->resetTransStatus();}echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}return;}
-        $pricing=new \App\Services\CommercialMarginService();try{$rate=$pricing->normalize($this->request->getPost('invoice_item_rate'),'Precio de venta',true);$quantity=$pricing->normalize($this->request->getPost('invoice_item_quantity'),'Cantidad',true);$cost=$pricing->normalize($canEditSupplierCosts?$this->request->getPost('invoice_item_cost'):($storedItem->cost??null),'Costo');$postedMargin=$pricing->normalize($canEditSupplierCosts?$this->request->getPost('invoice_item_profit_percentage'):($storedItem->profit_percentage??null),'Margen');if($postedMargin!==null&&\App\Services\Fiscal\FiscalDecimal::micros($postedMargin)>=100000000)throw new \InvalidArgumentException('El margen debe ser menor que 100%.');$margin=$cost!==null&&$postedMargin!==null?$pricing->marginFromPrice($cost,$rate):null;$priceOrigin=$pricing->priceOrigin($canEditSupplierCosts?$this->request->getPost('price_origin'):($storedItem->price_origin??null),$cost,$postedMargin,$rate);}catch(\InvalidArgumentException $e){echo json_encode(['success'=>false,'message'=>$e->getMessage()]);return;}
+        $pricing=new \App\Services\CommercialMarginService();try{$rate=$pricing->normalize(invoice_decimal_input($this->request->getPost('invoice_item_rate')),'Precio de venta',true);$quantity=$pricing->normalize(invoice_decimal_input($this->request->getPost('invoice_item_quantity')),'Cantidad',true);$cost=$pricing->normalize($canEditSupplierCosts?$this->request->getPost('invoice_item_cost'):($storedItem->cost??null),'Costo');$postedMargin=$pricing->normalize($canEditSupplierCosts?$this->request->getPost('invoice_item_profit_percentage'):($storedItem->profit_percentage??null),'Margen');if($postedMargin!==null&&\App\Services\Fiscal\FiscalDecimal::micros($postedMargin)>=100000000)throw new \InvalidArgumentException('El margen debe ser menor que 100%.');$margin=$cost!==null&&$postedMargin!==null?$pricing->marginFromPrice($cost,$rate):null;$priceOrigin=$pricing->priceOrigin($canEditSupplierCosts?$this->request->getPost('price_origin'):($storedItem->price_origin??null),$cost,$postedMargin,$rate);}catch(\InvalidArgumentException $e){echo json_encode(['success'=>false,'message'=>$e->getMessage()]);return;}
         $invoice_item_title = $this->request->getPost('invoice_item_title');
         $item_id = (int)$this->request->getPost('item_id');if($id&&!$item_id){$stored=$this->Invoice_items_model->get_one($id);$item_id=(int)($stored->item_id??0);}
 
@@ -1085,7 +1085,7 @@ class Invoices extends Security_Controller {
                 "title" => $invoice_item_title,
                 "description" => $this->request->getPost('invoice_item_description'),
                 "unit_type" => $this->request->getPost('invoice_unit_type'),
-                "rate" => unformat_currency($this->request->getPost('invoice_item_rate')),
+                "rate" => $rate,
                 "taxable" => $this->request->getPost('taxable') ? $this->request->getPost('taxable') : ""
             );
             $item_id = $this->Items_model->ci_save($library_item_data);
@@ -1258,7 +1258,7 @@ class Invoices extends Security_Controller {
     function get_invoice_item_info_suggestion() {
         $item = $this->Invoice_items_model->get_item_info_suggestion(array("item_id" => $this->request->getPost("item_id")));
         if ($item) {
-            $item->rate = $item->rate ? to_decimal_format($item->rate) : "";
+            $item->rate = invoice_decimal_field($item->rate);
             $item->cost = isset($item->cost)&&$item->cost!==null?to_decimal_format($item->cost):"";
             $master=(new \App\Services\Fiscal\ProductFiscalConfigurationResolver())->resolve((int)$item->id);$item->fiscal=['source'=>$master['source'],'ready'=>$master['ready'],'missing'=>$master['missing'],'setting'=>$master['setting'],'taxes'=>$master['taxes']];
             echo json_encode(array("success" => true, "item_info" => $item));

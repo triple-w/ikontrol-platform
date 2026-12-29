@@ -114,7 +114,7 @@ final class FiscalDocumentFromDraftSnapshotService
             'tax_regime_code' => $snapshot['draft']['receiver_tax_regime_code'],
             'fiscal_postal_code' => $snapshot['draft']['receiver_postal_code'],
             'cfdi_use_code' => $snapshot['draft']['cfdi_use_code'],
-            'fiscal_residence_country_code' => $receiver['tax_residency_country'] ?? null,
+            'fiscal_residence_country_code' => (new FiscalCountryCodeResolver())->normalize($receiver['tax_residency_country'] ?? null),
             'foreign_tax_registration' => $receiver['foreign_tax_registration'] ?? null,
             'street' => $receiver['fiscal_street'] ?? null, 'external_number' => $receiver['fiscal_external_number'] ?? null,
             'internal_number' => $receiver['fiscal_internal_number'] ?? null, 'neighborhood' => $receiver['fiscal_neighborhood'] ?? null,
@@ -217,6 +217,44 @@ final class FiscalDocumentFromDraftSnapshotService
             $this->db->transCommit();
         }catch(Throwable$e){$this->db->transRollback();throw$e;}
     }
+    public function refreshPreparedDocument(int $draftId,int $documentId,array $snapshot,int $userId):void
+    {
+        $this->db->transBegin();
+        try{
+            $table=$this->db->protectIdentifiers($this->db->prefixTable('fiscal_documents'));
+            $document=$this->db->query("SELECT * FROM {$table} WHERE id=? AND source_draft_id=? AND deleted=0 FOR UPDATE",[$documentId,$draftId])->getRowArray();
+            if(!$document||!in_array((string)$document['status'],['locked','ready_to_stamp','stamping_error'],true))throw new RuntimeException('El documento preparado ya no puede actualizarse.');
+            if($this->db->table('fiscal_document_stamps')->where('fiscal_document_id',$documentId)->countAllResults())throw new RuntimeException('Un CFDI timbrado no puede modificarse.');
+            foreach($this->db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$documentId)->get()->getResultArray() as $attempt){
+                if(trim((string)($attempt['uuid']??''))!==''||(int)($attempt['requires_reconciliation']??0)===1||in_array((string)($attempt['status']??''),['pending','sending','unknown','timeout_unknown','transport_unknown','duplicate_reported','response_invalid','stamp_data_invalid','reconciliation_required'],true))throw new RuntimeException('El resultado del PAC debe conciliarse antes de modificar el documento.');
+            }
+            $draft=$snapshot['draft'];$totals=$this->currencyTotals($snapshot);$hash=(new FiscalDraftSnapshotHashService())->hash($snapshot);$now=get_current_utc_time();
+            $this->db->table('fiscal_documents')->where('id',$documentId)->update([
+                'issue_date'=>$draft['issue_date'],'expedition_postal_code'=>$draft['expedition_postal_code'],'currency_code'=>$draft['currency_code'],'exchange_rate'=>$draft['exchange_rate'],
+                'payment_form_code'=>$draft['payment_form_code'],'payment_method_code'=>$draft['payment_method_code'],'cfdi_use_code'=>$draft['cfdi_use_code'],
+                'global_periodicity'=>$draft['global_periodicity']?:null,'global_months'=>$draft['global_months']?:null,'global_year'=>$draft['global_year']?:null,
+                'subtotal'=>$totals['subtotal'],'discount'=>$totals['discount'],'transferred_tax_total'=>$totals['transferred'],'withheld_tax_total'=>$totals['withheld'],'total'=>$totals['total'],
+                'administrative_total_reference'=>$snapshot['totals']['total'],'source_snapshot_hash'=>$hash,'status'=>'locked','stamp_updated_at'=>$now,'updated_at'=>$now,
+            ]);
+            $itemIds=array_column($this->db->table('fiscal_document_items')->select('id')->where('fiscal_document_id',$documentId)->get()->getResultArray(),'id');
+            if($itemIds)$this->db->table('fiscal_document_item_taxes')->whereIn('fiscal_document_item_id',$itemIds)->delete();
+            $this->db->table('fiscal_document_items')->where('fiscal_document_id',$documentId)->delete();
+            $this->db->table('fiscal_document_issuers')->where('fiscal_document_id',$documentId)->delete();
+            $this->db->table('fiscal_document_receivers')->where('fiscal_document_id',$documentId)->delete();
+            $this->db->table('fiscal_document_tax_totals')->where('fiscal_document_id',$documentId)->delete();
+            $this->insertParties($documentId,$snapshot,$now);$this->insertItems($documentId,$snapshot,$now);$this->insertTaxTotals($documentId,$snapshot['item_taxes'],$now);
+            $metadata=['source'=>'fiscal_draft_snapshot_v2','draft_id'=>$draftId,'snapshot_hash'=>$hash,'snapshot_version'=>(int)($draft['snapshot_version']??2)];
+            $existingMetadata=$this->db->table('fiscal_document_metadata')->where('fiscal_document_id',$documentId)->countAllResults();
+            if($existingMetadata)$this->db->table('fiscal_document_metadata')->where('fiscal_document_id',$documentId)->update(['metadata_json'=>json_encode($metadata,JSON_UNESCAPED_SLASHES),'payment_total_snapshot'=>$snapshot['totals']['total']]);
+            else $this->db->table('fiscal_document_metadata')->insert(['fiscal_document_id'=>$documentId,'metadata_json'=>json_encode($metadata,JSON_UNESCAPED_SLASHES),'warnings_json'=>'[]','rules_version'=>'ikontrol-draft-snapshot-v2','payment_total_snapshot'=>$snapshot['totals']['total'],'created_at'=>$now]);
+            $this->db->table('fiscal_document_artifacts')->where(['fiscal_document_id'=>$documentId,'superseded_at'=>null])->update(['superseded_at'=>$now]);
+            $this->db->table('fiscal_document_signatures')->where(['fiscal_document_id'=>$documentId,'signature_verified'=>1])->update(['signature_verified'=>0]);
+            $this->audit($draftId,$userId,'draft_prepared_document_refreshed',['document_id'=>$documentId,'snapshot_hash'=>$hash,'reason'=>'fiscal_snapshot_changed_no_pac_attempt']);
+            if(!$this->db->transStatus())throw new RuntimeException('No fue posible actualizar la preparación fiscal existente.');
+            $this->db->transCommit();
+        }catch(Throwable $e){$this->db->transRollback();throw $e;}
+    }
+
     private function currencyTotals(array$snapshot):array{$lines=[];foreach($snapshot['items']as$item){$transferred=$withheld='0.000000';foreach($item['taxes']as$tax){if($tax['tax_type']==='withholding')$withheld=FiscalDecimal::add($withheld,(string)$tax['tax_amount']);else$transferred=FiscalDecimal::add($transferred,(string)$tax['tax_amount']);}$lines[]=['subtotal'=>(string)$item['subtotal'],'discount'=>(string)$item['discount'],'transferred'=>$transferred,'withheld'=>$withheld];}return(new \App\Services\Fiscal\Cfdi40\CfdiCurrencyTotalsCalculator())->fromLines($lines);}
 
     private function audit(int $draftId, int $userId, string $event, array $summary): void

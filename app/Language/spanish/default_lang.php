@@ -3573,4 +3573,7 @@ $lang['sales_item_detail_amount_help'] = 'Tarifa y Total son los importes histó
 $lang['unique_remissions'] = 'Remisiones únicas';
 $lang['remission_id'] = 'ID de Remisión';
 $lang['collection_date'] = 'Fecha de cobro';
+$lang["invoice_invalid_decimal"] = "Escribe un precio o cantidad no negativo con el separador decimal configurado.";
+$lang['csd_make_default'] = 'Establecer como predeterminado';
+$lang['csd_wrong_issuer'] = 'El certificado no corresponde al emisor';
 return $lang;

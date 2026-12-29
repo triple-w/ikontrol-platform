@@ -3345,4 +3345,7 @@ $lang["sales_item_detail_amount_help"] = "Rate and Total are the historical line
 $lang["unique_remissions"] = "Unique sales notes";
 $lang["remission_id"] = "Sales note ID";
 $lang["collection_date"] = "Collection date";
+$lang["invoice_invalid_decimal"] = "Enter a non-negative price or quantity using the configured decimal separator.";
+$lang['csd_make_default'] = 'Set as default';
+$lang['csd_wrong_issuer'] = 'Certificate does not match issuer';
 return $lang;

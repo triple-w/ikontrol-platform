@@ -101,7 +101,10 @@ final class Drafts extends Security_Controller
             $snapshotError='No fue posible recuperar el snapshot fiscal. Referencia técnica: '.$reference;
         }
         $preflight=$snapshotState==='valid'?(new FiscalDraftStampingService($db))->preflight((int)$draftId):['allowed'=>false,'errors'=>[$snapshotError]];
-        $certificate=$db->table('fiscal_issuer_certificates')->where(['issuer_profile_id'=>$draft->issuer_id,'deleted'=>0])->orderBy('is_default','DESC')->get(1)->getRow();$attempts=$artifacts=[];if($draft->fiscal_document_id){$attempts=$db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$draft->fiscal_document_id)->orderBy('id','DESC')->get()->getResult();$artifacts=$db->table('fiscal_document_artifacts')->where('fiscal_document_id',$draft->fiscal_document_id)->orderBy('id','DESC')->get()->getResult();}
+        $issuer = $db->table('fiscal_profiles')->where(['id'=>$draft->issuer_id, 'profile_type'=>'issuer'])->get(1)->getRow();
+        $selection = (new \App\Services\Fiscal\FiscalCsdReadinessService($db))->inspect($issuer);
+        $certificate = $selection['ready'] ? $selection['certificate'] : null;
+        $attempts=$artifacts=[];if($draft->fiscal_document_id){$attempts=$db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$draft->fiscal_document_id)->orderBy('id','DESC')->get()->getResult();$artifacts=$db->table('fiscal_document_artifacts')->where('fiscal_document_id',$draft->fiscal_document_id)->orderBy('id','DESC')->get()->getResult();}
         return$this->template->rander('fiscal/drafts/show',compact('draft','sales','items','audit','payload','label','color','snapshot','snapshotState','snapshotError','preflight','certificate','attempts','artifacts')+['can_edit'=>$this->allowed('fiscal.drafts.edit'),'can_discard'=>$this->allowed('fiscal.drafts.discard'),'can_stamp'=>$this->allowed('fiscal.invoices.stamp')]);
     }
 
@@ -151,7 +154,18 @@ final class Drafts extends Security_Controller
     public function invoiceFlow($draftId=0):void
     {
         $this->guard('fiscal.invoices.stamp');$this->guardDraft((int)$draftId);
-        $result=(new FiscalInvoiceFlowService())->execute((int)$draftId,(int)$this->login_user->id,true);
+        try {
+            $result=(new FiscalInvoiceFlowService())->execute((int)$draftId,(int)$this->login_user->id,true);
+        } catch (Throwable $e) {
+            $reference='FI-'.strtoupper(substr(hash('sha256',get_class($e).'|'.$e->getFile().'|'.$e->getLine().'|'.microtime(true)),0,10));
+            log_message('error','Fiscal invoice HTTP flow failed {diagnostic}',['diagnostic'=>json_encode([
+                'reference'=>$reference,'exception_class'=>get_class($e),'file'=>basename($e->getFile()),
+                'line'=>$e->getLine(),'draft_id'=>(int)$draftId,
+            ],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)]);
+            $result=['success'=>false,'status'=>'local_error','category'=>'local_error','origin'=>'local','stage'=>'invoice_flow_controller','code'=>'INTERNAL_ERROR','keep_modal_open'=>true,
+                'retry_allowed'=>false,'requires_reconciliation'=>true,'message'=>'Ocurrió un error interno durante la preparación fiscal. Revise el estado antes de reintentar.','technical_reference'=>['reference'=>$reference]];
+            if(config('Fiscal')->labMode&&ENVIRONMENT==='development')$result['diagnostic']=['exception_class'=>get_class($e),'file'=>basename($e->getFile()),'line'=>$e->getLine()];
+        }
         $result['csrf']=['name'=>csrf_token(),'hash'=>csrf_hash()];
         echo json_encode($result,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     }
@@ -197,7 +211,7 @@ final class Drafts extends Security_Controller
     private function defaultReviewInput(array$data,int$saleId):array
     {
         $issuer=$data['issuer']??null;$receiver=$data['receiver']??null;$series=null;foreach(($data['series']??[])as$candidate)if((int)$candidate->issuer_profile_id===(int)($issuer->id??0)){$series=$candidate;break;}
-        $use='';if($receiver?->default_cfdi_use_id)foreach(($data['cfdi_uses']??[])as$row)if((int)$row->id===(int)$receiver->default_cfdi_use_id){$use=(string)$row->code;break;}
+        $use='';if($receiver?->default_cfdi_use_id)foreach(($data['cfdi_uses']??[])as$row)if((int)$row->id===(int)$receiver->default_cfdi_use_id){$use=(string)$row->code;break;}if((new \App\Services\Fiscal\FiscalGlobalInformationService())->isRequired((array)$receiver,$use,'I'))$use='S01';
         $quantities=[];foreach(($data['sales']??[])as$entry)if((int)$entry['sale']->id===$saleId)foreach($entry['items']as$item)$quantities[(int)$item->id]=(string)$item->quantity;
         $zone=new \DateTimeZone((string)$data['issue_date_constraints']['timezone']);return['ux_mode'=>'normal','save_as_draft'=>1,'sale_ids'=>[$saleId],'quantities'=>$quantities,'issuer_id'=>(int)($issuer->id??0),'receiver_profile_id'=>(int)($receiver->id??0),'fiscal_series_id'=>(int)($series->id??0),'issue_date'=>(new \DateTimeImmutable('now',$zone))->format('Y-m-d\TH:i'),'currency_code'=>'MXN','exchange_rate'=>'1.000000','payment_method_code'=>(string)($data['payment_suggestion']['payment_method_code']??''),'payment_form_code'=>(string)($data['payment_suggestion']['payment_form_code']??''),'cfdi_use_code'=>$use,'conditions'=>'','observations'=>''];
     }

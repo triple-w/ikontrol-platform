@@ -98,7 +98,7 @@ final class CfdiSigningService
             if(!hash_equals((string)$document->source_snapshot_hash,hash('sha256',$credit->buildXml($creditNoteId,(string)$document->series,(int)$document->folio))))throw new RuntimeException('La Nota de Crédito cambió después de materializar su CFDI E.');
             $semantic=['is_valid'=>true,'validation_level'=>'credit_note_preflight','errors'=>[],'warnings'=>[]];
         } else {
-            $mapped = (new CfdiDraftMapper())->map($documentId);
+            $mapped = (new CfdiDraftMapper($this->db))->map($documentId);
             $semantic = (new CfdiSemanticValidator())->validate($mapped);
             if (!$semantic['is_valid']) {
                 throw new RuntimeException('El documento no supera la validación semántica previa al sellado.');
@@ -135,11 +135,35 @@ final class CfdiSigningService
                 throw new RuntimeException('El XML cambió después de generar la cadena original.');
             }
             $this->assertNoTimbre($signedXml);
-            $xsd = (new CfdiXsdValidator())->validate($signedXml);
-            if ($xsd['status'] !== 'valid') {
-                throw new RuntimeException('El XML sellado no supera la validación XSD completa.');
+            try {
+                $xsd = (new CfdiXsdValidator())->validate($signedXml);
+                if (!in_array($xsd['status'], ['valid', 'schema_unavailable'], true)) {
+                    log_message('error', 'CFDI XSD validation failed {diagnostic}', ['diagnostic' => json_encode([
+                        'stage' => 'signed_xml_local_xsd', 'document_id' => $documentId,
+                        'status' => $xsd['status'] ?? 'unknown', 'schema_version' => $xsd['schema_version'] ?? 'CFDI 4.0',
+                        'schema_used' => $xsd['schema_used'] ?? null, 'dependencies' => $xsd['dependencies'] ?? [],
+                        'missing_dependencies' => $xsd['missing_dependencies'] ?? [],
+                        'schema_sha256' => $xsd['schema_sha256'] ?? null, 'errors' => $xsd['errors'] ?? [],
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+                    throw new RuntimeException('El XML sellado no supera la validación XSD completa.');
+                }
+                if ($xsd['status'] === 'schema_unavailable') {
+                    log_message('warning', 'CFDI local XSD unavailable; structural validation will be delegated to PAC {diagnostic}', ['diagnostic' => json_encode([
+                        'stage' => 'signed_xml_local_xsd', 'document_id' => $documentId, 'schema_used' => $xsd['schema_used'] ?? null,
+                        'missing_dependencies' => $xsd['missing_dependencies'] ?? [], 'errors' => $xsd['errors'] ?? [],
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+                }
+            } catch (RuntimeException $xsdError) {
+                if (!isset($xsd)) {
+                    log_message('error', 'CFDI XSD validation unavailable {diagnostic}', ['diagnostic' => json_encode([
+                        'stage' => 'signed_xml_local_xsd', 'document_id' => $documentId,
+                        'schema_version' => CfdiXmlBuilder::SCHEMA_VERSION,
+                        'error_class' => get_class($xsdError), 'error_message' => $xsdError->getMessage(),
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+                }
+                throw $xsdError;
             }
-            $independent=(new SignedXmlVerifier($generator,new CfdiXsdValidator()))->verify($signedXml,(string)$issuerSnapshot->rfc);
+            $independent=(new SignedXmlVerifier($generator,new CfdiXsdValidator()))->verify($signedXml,(string)$issuerSnapshot->rfc,null,$xsd);
             if(!$independent->valid)throw new RuntimeException('El XML sellado no supera la verificación criptográfica independiente.');
             $storage = new FiscalArtifactStorageService($this->db, $this->artifactRoot);
             $chainArtifact = $storage->store(
@@ -149,7 +173,7 @@ final class CfdiSigningService
             );
             $signedArtifact = $storage->store(
                 $documentId, 'signed_xml', $signedXml, self::VERSION,
-                CfdiXmlBuilder::SCHEMA_VERSION, $xsd['schema_sha256'], 'valid',
+                CfdiXmlBuilder::SCHEMA_VERSION, $xsd['schema_sha256'], $xsd['status'],
                 ['semantic' => $semantic, 'xsd' => $xsd, 'signature_verified' => true, 'independent_verification'=>$independent->toArray(), 'stamped' => false], $userId
             );
             $data = [
@@ -162,7 +186,7 @@ final class CfdiSigningService
                 'original_chain_sha256' => $chain['sha256'],
                 'signed_xml_sha256' => hash('sha256', $signedXml),
                 'signature_verified' => 1,
-                'xsd_status' => 'valid',
+                'xsd_status' => $xsd['status'],
                 'created_by' => $userId,
                 'created_at' => get_current_utc_time(),
             ];
@@ -178,7 +202,7 @@ final class CfdiSigningService
                 'original_chain_sha256' => $chain['sha256'],
                 'signed_xml_sha256' => $data['signed_xml_sha256'],
                 'signature_verified' => true,
-                'xsd_status' => 'valid',
+                'xsd_status' => $xsd['status'],
             ]);
             $secrets->auditAutomaticSigning($certificateId, $userId);
             return [

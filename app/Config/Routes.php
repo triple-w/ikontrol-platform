@@ -17,7 +17,7 @@ $routes->add('about/(:any)', 'About::index/$1');
 //add routing for controllers
 $excluded_controllers = array("About", "App_Controller", "Security_Controller");
 $controller_dropdown = array();
-$dir = "./app/Controllers/";
+$dir = APPPATH . "Controllers/";
 if (is_dir($dir)) {
     if ($dh = opendir($dir)) {
         while (($file = readdir($dh)) !== false) {

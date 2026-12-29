@@ -106,7 +106,7 @@
                                     <label class=" col-md-3"><?php echo app_lang('signin_page_background'); ?></label>
                                     <div class=" col-md-9">
                                         <div class="float-start mr15">
-                                            <img id="signin-background-preview" style="max-width: 100px; max-height: 80px;" src="<?php echo get_file_from_setting("signin_page_background"); ?>" alt="..." />
+                                            <img id="signin-background-preview" style="max-width: 100px; max-height: 80px;" src="<?php echo get_file_from_setting("signin_page_background") ?: get_file_uri('assets/images/image_preview.png'); ?>" alt="..." />
                                         </div>
                                         <div class="float-start mr15">
                                             <?php echo view("includes/dropzone_preview"); ?>

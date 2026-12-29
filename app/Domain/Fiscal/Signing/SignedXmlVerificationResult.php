@@ -20,7 +20,8 @@ final class SignedXmlVerificationResult
         public readonly ?string $certificateNumber = null,
         public readonly ?string $certificateRfc = null,
         public readonly ?string $validFrom = null,
-        public readonly ?string $validTo = null
+        public readonly ?string $validTo = null,
+        public readonly string $xsdStatus = 'not_checked'
     ) {
     }
 

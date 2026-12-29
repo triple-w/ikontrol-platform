@@ -56,6 +56,7 @@ $routes->post(
     'Fiscal\Certificates::configure_secret',
     ['filter' => 'csrf']
 );
+$routes->post('fiscal/certificates/prefer', 'Fiscal\Certificates::prefer', ['filter' => 'csrf']);
 $routes->post('fiscal/certificates/deactivate', 'Fiscal\Certificates::deactivate', ['filter' => 'csrf']);
 $routes->get('fiscal/pac/status', 'Fiscal\PacStatus::index');
 $routes->get('fiscal/onboarding', 'Fiscal\OnboardingUnified::index');

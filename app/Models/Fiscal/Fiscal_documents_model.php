@@ -2,7 +2,7 @@
 namespace App\Models\Fiscal;
 use App\Models\Crud_model;
 class Fiscal_documents_model extends Crud_model{
- public function __construct(){parent::__construct('fiscal_documents');}
+ public function __construct($db=null){parent::__construct('fiscal_documents',$db);}
  public function forInvoice(int$invoiceId){return$this->db->table($this->table)->where(['invoice_id'=>$invoiceId,'deleted'=>0])->orderBy('id','DESC')->get();}
  public function complete(int$id):array{
   $document=$this->db->table($this->table)->where(['id'=>$id,'deleted'=>0])->get(1)->getRow();

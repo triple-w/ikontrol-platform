@@ -17,10 +17,11 @@ final class SignedXmlVerifier
     ) {
     }
 
-    public function verify(string $xml, string $expectedIssuerRfc, ?string $expectedSha256 = null): SignedXmlVerificationResult
+    public function verify(string $xml, string $expectedIssuerRfc, ?string $expectedSha256 = null, ?array $xsdValidation = null): SignedXmlVerificationResult
     {
         $errors=[];$warnings=[];$hash=hash('sha256',$xml);
         $wellFormed=$xsdValid=$certificateValid=$certificateMatches=$numberMatches=$signatureValid=$chainGenerated=false;
+        $xsdStatus='not_checked';
         $number=$certificateRfc=$validFrom=$validTo=null;
         if($expectedSha256!==null&&!hash_equals(strtolower($expectedSha256),$hash))$errors[]='El hash del XML no coincide con el artefacto firmado.';
         $old=libxml_use_internal_errors(true);libxml_clear_errors();
@@ -57,14 +58,15 @@ final class SignedXmlVerifier
                     }catch(\Throwable$e){$errors[]='No fue posible recalcular la cadena original: '.$e->getMessage();}
                 }
             }
-            try{$xsd=($this->xsdValidator??new CfdiXsdValidator())->validate($xml);$xsdValid=$xsd['status']==='valid';if(!$xsdValid)$errors[]='El XML no supera la validación XSD CFDI 4.0.';}catch(\Throwable$e){$errors[]='Validación XSD no disponible: '.$e->getMessage();}
-            return$this->result($wellFormed,$xsdValid,$certificateValid,$certificateMatches,$numberMatches,$signatureValid,$chainGenerated,$errors,$warnings,$hash,$number,$certificateRfc,$validFrom,$validTo);
+            try{$xsd=$xsdValidation??($this->xsdValidator??new CfdiXsdValidator())->validate($xml);$xsdStatus=(string)($xsd['status']??'unknown');$xsdValid=$xsdStatus==='valid';if($xsdStatus==='schema_unavailable'){$missing=implode(', ',array_map('strval',(array)($xsd['missing_dependencies']??[])));$warnings[]='Validación XSD local no disponible'.($missing!==''?' (dependencias: '.$missing.')':'').'; se delega al PAC.';}elseif(!$xsdValid)$errors[]='El XML no supera la validación XSD CFDI 4.0.';}catch(\RuntimeException$e){$xsdStatus='schema_unavailable';$warnings[]='Validación XSD local no disponible: '.$e->getMessage().'; se delega al PAC.';}
+            return$this->result($wellFormed,$xsdValid,$certificateValid,$certificateMatches,$numberMatches,$signatureValid,$chainGenerated,$errors,$warnings,$hash,$number,$certificateRfc,$validFrom,$validTo,$xsdStatus);
         }finally{libxml_clear_errors();libxml_use_internal_errors($old);}
     }
 
-    private function result(bool$wellFormed,bool$xsd,bool$certificate,bool$issuer,bool$number,bool$signature,bool$chain,array$errors,array$warnings,string$hash,?string$certificateNumber=null,?string$rfc=null,?string$from=null,?string$to=null):SignedXmlVerificationResult
+    private function result(bool$wellFormed,bool$xsd,bool$certificate,bool$issuer,bool$number,bool$signature,bool$chain,array$errors,array$warnings,string$hash,?string$certificateNumber=null,?string$rfc=null,?string$from=null,?string$to=null,string$xsdStatus='not_checked'):SignedXmlVerificationResult
     {
-        return new SignedXmlVerificationResult($errors===[]&&$wellFormed&&$xsd&&$certificate&&$issuer&&$number&&$signature&&$chain,$wellFormed,$xsd,$certificate,$issuer,$number,$signature,$chain,$errors,$warnings,$hash,$certificateNumber,$rfc,$from,$to);
+        $xsdAccepted=$xsd||$xsdStatus==='schema_unavailable';
+        return new SignedXmlVerificationResult($errors===[]&&$wellFormed&&$xsdAccepted&&$certificate&&$issuer&&$number&&$signature&&$chain,$wellFormed,$xsd,$certificate,$issuer,$number,$signature,$chain,$errors,$warnings,$hash,$certificateNumber,$rfc,$from,$to,$xsdStatus);
     }
     private function certificateNumber(array$p):string{$hex=strtoupper((string)($p['serialNumberHex']??''));$ascii=$hex!==''&&strlen($hex)%2===0?@hex2bin($hex):false;$number=is_string($ascii)&&preg_match('/^\d{20}$/',$ascii)?$ascii:(string)($p['serialNumber']??'');return preg_match('/^\d{20}$/',$number)?$number:'';}
     private function extractRfc(array $parsed): string

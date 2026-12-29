@@ -11,8 +11,7 @@ final class StampRequest
         public readonly string $signedXmlSha256,
         public readonly string $provider,
         public readonly string $environment,
-        public readonly string $idempotencyKey,
-        public readonly ?string $keyPem = null
+        public readonly string $idempotencyKey
     ) {
     }
 }

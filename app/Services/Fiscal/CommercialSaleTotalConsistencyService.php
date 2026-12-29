@@ -55,7 +55,10 @@ final class CommercialSaleTotalConsistencyService
     {
         return (bool) $this->db->table('fiscal_document_sales a')
             ->join('fiscal_documents d', 'd.id=a.fiscal_document_id')
-            ->where(['a.sale_id' => $saleId, 'a.allocation_status' => 'active', 'd.status' => 'stamped'])
+            ->join('fiscal_document_stamps s', 's.fiscal_document_id=d.id', 'left')
+            ->where(['a.sale_id' => $saleId, 'a.allocation_status' => 'active'])
+            // PDF recovery can change document status after the UUID has been persisted.
+            ->groupStart()->where('d.status', 'stamped')->orWhere('s.uuid !=', '')->groupEnd()
             ->countAllResults();
     }
 

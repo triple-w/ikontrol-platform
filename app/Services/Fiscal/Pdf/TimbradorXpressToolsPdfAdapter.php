@@ -26,6 +26,16 @@ final class TimbradorXpressToolsPdfAdapter implements PacPdfGenerationAdapterInt
 
     public function generate(PacPdfGenerationRequest $request): PacPdfGenerationResult
     {
+        $pac = config('TimbradorXpress');
+        \App\Services\Fiscal\FiscalRuntimeContext::assertPacOperational($this->fiscal, $pac);
+        // WSTools33 is a separate SOAP service, independent of the REST host.
+        if ($pac->environment === 'sandbox'
+            && $this->config->wsdl !== 'https://facturaloplus.com/ws/WSTools33.php?wsdl') {
+            throw new RuntimeException('PDF_ENVIRONMENT_MISMATCH');
+        }
+        if (parse_url($this->config->wsdl, PHP_URL_SCHEME) !== 'https') {
+            throw new RuntimeException('FISCAL_PDF_INSECURE_ENDPOINT');
+        }
         $this->assertConfiguration();
         $correlationId = $request->correlationId !== '' ? $request->correlationId
             : hash('sha256', $request->documentId . '|' . $request->stampId . '|' . microtime(true));
@@ -41,18 +51,36 @@ final class TimbradorXpressToolsPdfAdapter implements PacPdfGenerationAdapterInt
                 'verify_peer_name' => true,
                 'allow_self_signed' => false,
             ],
-            'http' => ['timeout' => $this->config->requestTimeout],
+            'http' => [
+                'timeout' => $this->config->requestTimeout,
+                'follow_location' => 0,
+                'max_redirects' => 0,
+            ],
         ]);
+        $soapEndpoint = $this->httpsEndpointFromWsdl($this->config->wsdl);
         $client = $factory($this->config->wsdl, [
             'exceptions' => true,
             'trace' => false,
             'cache_wsdl' => defined('WSDL_CACHE_MEMORY') ? constant('WSDL_CACHE_MEMORY') : 0,
             'connection_timeout' => $this->config->connectTimeout,
             'stream_context' => $context,
+            'location' => $soapEndpoint,
         ]);
         $this->stage('PDF_STAGE_4_SOAPCLIENT_CREATED', $request, $correlationId);
+        if ($client instanceof \SoapClient
+            && ! $this->supportsGeneratePdf($client->__getFunctions() ?: [])) {
+            return new PacPdfGenerationResult(
+                false, 'timbradorxpress-tools', 'FISCAL_PDF_OPERATION_MISSING',
+                'El WSDL DEV no publica la operación generarPDF; no se envió la solicitud de generación.',
+                null, 'application/pdf', $request->templateCode, false, false, 'transport_not_sent'
+            );
+        }
+        $print = ['tipoComprobante' => $request->printMetadata['tipo_nombre']];
+        if (trim((string) ($request->printMetadata['comentarios_pdf'] ?? '')) !== '') {
+            $print['Comentarios'] = $request->printMetadata['comentarios_pdf'];
+        }
         $metadata = base64_encode(json_encode(
-            $request->printMetadata,
+            $print,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
         ));
 
@@ -147,6 +175,17 @@ final class TimbradorXpressToolsPdfAdapter implements PacPdfGenerationAdapterInt
         ];
     }
 
+    /** @param list<string> $functions */
+    private function supportsGeneratePdf(array $functions): bool
+    {
+        foreach ($functions as $function) {
+            if (preg_match('/(?:^|\\s)generarPDF\\s*\\(/i', (string) $function) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private function describeShape(mixed $value, int $depth = 0): array
     {
         if ($depth >= 3) {
@@ -192,10 +231,34 @@ final class TimbradorXpressToolsPdfAdapter implements PacPdfGenerationAdapterInt
         if ($host === '' || !in_array($host, $this->config->allowedHosts, true)) {
             throw new RuntimeException('FISCAL_PDF_HOST_NOT_ALLOWED');
         }
+        $path = strtolower(rtrim((string) ($parts['path'] ?? ''), '/'));
+        if (str_starts_with($path, '/api/rest/servicio')) {
+            throw new RuntimeException('FISCAL_PDF_WSDL_IS_REST_ENDPOINT');
+        }
+        if (preg_match('/(?:^|&)wsdl(?:=|&|$)/i', (string) ($parts['query'] ?? '')) !== 1) {
+            throw new RuntimeException('FISCAL_PDF_WSDL_INVALID');
+        }
+        if ($host === 'facturaloplus.com' && $path !== '/ws/wstools33.php') {
+            throw new RuntimeException('FISCAL_PDF_ENDPOINT_NOT_ALLOWED');
+        }
         if ($scheme !== 'https'
             && !($scheme === 'http' && $this->config->allowInsecureHttp
                 && $this->fiscal->runtimeMode === 'integration')) {
             throw new RuntimeException('FISCAL_PDF_INSECURE_ENDPOINT');
         }
+    }
+
+    private function httpsEndpointFromWsdl(string $wsdl): string
+    {
+        $parts = parse_url($wsdl);
+        if (! is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
+            throw new RuntimeException('FISCAL_PDF_INSECURE_ENDPOINT');
+        }
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+        if ($host === '' || ! in_array($host, $this->config->allowedHosts, true) || $path === '') {
+            throw new RuntimeException('FISCAL_PDF_HOST_NOT_ALLOWED');
+        }
+        return 'https://' . $host . $path;
     }
 }

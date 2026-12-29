@@ -34,6 +34,24 @@
                     function same(left, right) {
                         return left && right && String(left.global_periodicity || "") === right.global_periodicity && String(left.global_months || "") === right.global_months && String(left.global_year || "") === right.global_year;
                     }
+                    function failureMessage(response) {
+                        var parts = [];
+                        if (response && response.category === "provider_rejected") parts.push("Factura rechazada por TimbradorXpress.");
+                        else if (response && response.requires_reconciliation) parts.push("El resultado es desconocido y requiere conciliación antes de reintentar.");
+                        else if (response && response.message) parts.push(String(response.message));
+                        if (response && response.http_status) parts.push("HTTP: " + String(response.http_status));
+                        if (response && response.provider_code) parts.push("Código PAC: " + String(response.provider_code));
+                        if (response && response.provider_message) parts.push("Respuesta TimbradorXpress: " + String(response.provider_message));
+                        if (response && response.folio) parts.push("Folio: " + String(response.folio));
+                        if (response && response.origin === "local" && response.stage) parts.push("Etapa local: " + String(response.stage));
+                        if (response && response.retry_allowed === true && response.category === "provider_rejected") parts.push("Puede corregir los datos y volver a intentar con el mismo documento.");
+                        if (response && response.retry_allowed === false && response.requires_reconciliation) parts.push("No vuelva a enviar esta factura hasta conciliar el intento.");
+                        if (response && Array.isArray(response.blockers)) response.blockers.forEach(function (blocker) {
+                            if (blocker && blocker.message && !parts.includes(String(blocker.message))) parts.push(String(blocker.message));
+                        });
+                        if (response && response.technical_reference && response.technical_reference.reference) parts.push("Referencia técnica: " + String(response.technical_reference.reference));
+                        return parts.join("\n");
+                    }
                     function save() {
                         var requestValues = values();
                         var mine = ++sequence;
@@ -74,6 +92,8 @@
                             message("No se puede facturar hasta confirmar el guardado.", true);
                             return;
                         }
+                        form.find(".alert-success").first().addClass("d-none");
+                        $("#fiscal-review-message").html('<div class="alert alert-info" role="status">Preparando el XML y validando la operación...</div>');
                         button.prop("disabled", true).text("Generando factura...");
                         var csrf = form.find('input[name="' + options.csrfName + '"]').serialize();
                         $.ajax({url: options.draftFlowBase + draftId + "/invoice-flow", type: "POST", dataType: "json", data: csrf}).done(function (response) {
@@ -84,11 +104,16 @@
                                 window.location = response.redirect_url;
                                 return;
                             }
-                            button.prop("disabled", false).text("Confirmar y facturar");
-                            $("#fiscal-review-message").html('<div class="alert alert-danger"></div>').find(".alert").text(response.message || "No fue posible preparar la factura.");
+                            var canRetry = response.retry_allowed !== false && !response.requires_reconciliation;
+                            button.prop("disabled", !canRetry).text(canRetry ? "Confirmar y facturar" : "Resultado en verificación");
+                            $("#fiscal-review-message").html('<div class="alert alert-danger" style="white-space:pre-line"></div>').find(".alert").text(failureMessage(response) || "La preparación fiscal se detuvo antes de confirmar el timbrado.");
                         }).fail(function (xhr) {
-                            button.prop("disabled", false).text("Confirmar y facturar");
-                            $("#fiscal-review-message").html('<div class="alert alert-danger">Error HTTP/CSRF ' + xhr.status + '. No se realizó el timbrado.</div>');
+                            var response = xhr.responseJSON || null;
+                            if (!response && xhr.responseText) { try { response = JSON.parse(xhr.responseText); } catch (_) {} }
+                            var message = failureMessage(response);
+                            var canRetry = !!response && response.retry_allowed === true && !response.requires_reconciliation;
+                            button.prop("disabled", !canRetry).text(canRetry ? "Confirmar y facturar" : "Resultado en verificación");
+                            $("#fiscal-review-message").html('<div class="alert alert-danger" style="white-space:pre-line"></div>').find(".alert").text(message || ("La solicitud terminó con HTTP " + xhr.status + ". Revise el estado antes de reintentar."));
                         });
                     }
 

@@ -1356,6 +1356,14 @@ if (!function_exists("get_file_from_setting")) {
                 $file_path = $file_path ? $file_path : get_setting("system_file_path");
 
                 $file = @unserialize($setting_value);
+                $name = is_array($file) ? ($file['file_name'] ?? '') : $setting_value;
+                if (in_array($setting_name, ['site_logo','invoice_logo','signin_page_background'], true)
+                    && in_array($name, ['default-stie-logo.png','default-invoice-logo.png','sigin-background-image.jpg'], true)
+                    && empty($file['service_type']) && empty($file['file_id'])
+                    && !is_file(FCPATH . ltrim($file_path, '/') . $name)) {
+                    if ($setting_name === 'signin_page_background') return '';
+                    return $only_file_path_with_slash ? '/assets/images/logo.png' : get_file_uri('assets/images/logo.png');
+                }
                 if (is_array($file)) {
 
                     //show full size thumbnail for signin page background
@@ -1758,6 +1766,10 @@ if (!function_exists('app_lang')) {
             $language_result = lang("default_lang.$lang");
         }
 
+        if ($language_result === "default_lang.$lang") {
+            $language_result = lang("default_lang.$lang", [], 'english');
+            if ($language_result === "default_lang.$lang") return esc(ucfirst(str_replace('_', ' ', $lang)));
+        }
         return $language_result;
     }
 }

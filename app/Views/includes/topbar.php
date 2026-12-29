@@ -85,13 +85,13 @@
                                     $user_language = $login_user->language;
                                     $system_language = get_setting("language");
 
-                                    foreach (get_language_list() as $language) {
+                                    foreach (get_language_list() as $language => $label) {
                                         $language_status = "";
-                                        $language_text = $language;
+                                        $language_text = esc($label);
 
                                         if ($user_language == strtolower($language) || (!$user_language && $system_language == strtolower($language))) {
                                             $language_status = "<span class='float-end checkbox-checked m0'></span>";
-                                            $language_text = "<strong>" . $language . "</strong>";
+                                            $language_text = "<strong>" . esc($label) . "</strong>";
                                         }
 
                                         if ($login_user->user_type == "staff") {

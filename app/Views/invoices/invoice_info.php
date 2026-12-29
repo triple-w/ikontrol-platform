@@ -39,10 +39,10 @@
     </div>
     <div class="card-body">
         <ul class="list-group info-list">
-            <?php $commercialLabels=['draft'=>'Borrador','open'=>'Abierta','closed'=>'Cerrada','cancelled'=>'Cancelada']; $commercial=$invoice_info->commercial_status ?? ($invoice_info->status==='draft'?'draft':'open'); ?>
-            <li class="list-group-item no-border pt0"><strong>Estado comercial:</strong> <span class="badge bg-secondary"><?php echo esc($commercialLabels[$commercial] ?? $commercial); ?></span></li>
-            <li class="list-group-item"><strong>Estado de pago:</strong> <?php echo esc(app_lang($invoice_status)); ?></li>
-            <?php if(!empty($invoice_info->closed_at)){ ?><li class="list-group-item"><strong>Cierre:</strong> <?php echo format_to_datetime($invoice_info->closed_at); ?></li><?php } ?>
+            <?php $commercialLabels=['draft'=>app_lang('sale_ui_draft'),'open'=>app_lang('sale_ui_open'),'closed'=>app_lang('sale_ui_closed'),'cancelled'=>app_lang('sale_ui_cancelled')]; $commercial=$invoice_info->commercial_status ?? ($invoice_info->status==='draft'?'draft':'open'); ?>
+            <li class="list-group-item no-border pt0"><strong><?= esc(app_lang('sale_ui_commercial_status')) ?>:</strong> <span class="badge bg-secondary"><?php echo esc($commercialLabels[$commercial] ?? $commercial); ?></span></li>
+            <li class="list-group-item"><strong><?= esc(app_lang('sale_ui_payment_status')) ?>:</strong> <?php echo esc(app_lang($invoice_status)); ?></li>
+            <?php if(!empty($invoice_info->closed_at)){ ?><li class="list-group-item"><strong><?= esc(app_lang('sale_ui_closed_at')) ?>:</strong> <?php echo format_to_datetime($invoice_info->closed_at); ?></li><?php } ?>
             <?php if ($invoice_info->client_id) { ?>
                 <li class="list-group-item no-border pt0">
                     <span title="<?php echo app_lang("client"); ?>"><i data-feather="briefcase" class="icon-16 mr5"></i> <?php echo (anchor(get_uri("clients/view/" . $invoice_info->client_id), $invoice_info->company_name)); ?></span>

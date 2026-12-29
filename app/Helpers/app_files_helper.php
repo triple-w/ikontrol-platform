@@ -863,8 +863,8 @@ if (!function_exists('get_language_list')) {
             return $supported_locales;
         } else {
             $language_dropdown = array();
-            foreach (get_setting("supportedLocales") as $language) {
-                $language_dropdown[$language] = ucfirst($language);
+            foreach ($supported_locales as $language) {
+                $language_dropdown[$language] = ['spanish'=>'Español', 'english'=>'English'][$language] ?? ucfirst($language);
             }
             return $language_dropdown;
         }

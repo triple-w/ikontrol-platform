@@ -24,7 +24,7 @@ final class PaymentComplementRelatedDocumentNormalizer
             ->where(['d.payment_complement_payment_id' => $paymentId, 'd.deleted' => 0])
             ->get()->getResult();
         foreach ($internal as $row) {
-            if ($row->fiscal_status !== 'stamped' || (int)$row->fiscal_deleted || $row->cancelled_at || $row->payment_method_code !== 'PPD' || strtoupper((string)$row->current_uuid) !== strtoupper((string)$row->document_uuid)) {
+            if (!in_array($row->fiscal_status, PaymentComplementDraftService::STAMPED_INCOME, true) || empty($row->current_uuid) || (int)$row->fiscal_deleted || $row->cancelled_at || $row->payment_method_code !== 'PPD' || strtoupper((string)$row->current_uuid) !== strtoupper((string)$row->document_uuid)) {
                 throw new RuntimeException('El CFDI interno ya no esta timbrado, vigente o PPD.');
             }
             $source = $historical->resolve((int) $row->fiscal_document_id);

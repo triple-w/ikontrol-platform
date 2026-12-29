@@ -66,7 +66,8 @@ class ItemSettings extends Security_Controller
             $settings->setDefault($itemId,(int)$saved);(new Item_fiscal_taxes_model())->replaceForSetting((int)$saved,$taxIds);
             $readiness=(new ItemFiscalReadinessService())->evaluate($itemId,(int)$saved);$finalStatus=$inactive?'inactive':$readiness['status'];$statusData=['status'=>$finalStatus];$settings->ci_save($statusData,(int)$saved);
             if($db->transStatus()===false)throw new RuntimeException(app_lang('error_occurred'));$db->transCommit();
-            echo json_encode(['success'=>true,'id'=>$saved,'status'=>$finalStatus,'tax_object_code'=>$taxObject->code,'message'=>app_lang('record_saved')]);
+            $message=app_lang('record_saved');if(!$inactive&&!$readiness['ready'])$message.=' La configuración se guardó como incompleta: '.implode(' ',array_column($readiness['issues'],'message'));
+            echo json_encode(['success'=>true,'id'=>$saved,'status'=>$finalStatus,'tax_object_code'=>$taxObject->code,'message'=>$message,'readiness'=>$readiness]);
         }catch(Throwable$exception){
             if($db->transStatus()!==null)$db->transRollback();log_message('error','Fiscal item save failed item={item_id}: {type} {message} {file}:{line}',['item_id'=>$itemId,'type'=>$exception::class,'message'=>$exception->getMessage(),'file'=>$exception->getFile(),'line'=>$exception->getLine()]);
             echo json_encode(['success'=>false,'message'=>$exception instanceof RuntimeException?$exception->getMessage():app_lang('error_occurred')]);

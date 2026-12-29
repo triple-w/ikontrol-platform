@@ -107,23 +107,23 @@ final class InvoiceModule extends Security_Controller
         if ($this->allowed('fiscal_invoice_view')) $items[] = anchor(get_uri('fiscal/invoices/'.$row->id), 'Ver factura');
         if ($row->xml_available && $this->allowed('fiscal_xml_download')) $items[] = anchor(get_uri('fiscal/stamping/xml/download/'.$row->id), 'Descargar XML');
         if ($row->xml_available && !empty($row->uuid) && $this->allowed('fiscal.sat_status.query')) $items[] = modal_anchor(get_uri('fiscal/invoices/sat-status/form'),'Consultar estado SAT',['data-post-document_id'=>$row->id]);
+        if ($row->xml_available && !empty($row->uuid) && $this->allowed('fiscal_pdf_generate') && $this->allowed('fiscal.advanced.regenerate_pdf')) {
+            try { $selection=(new FiscalPdfTemplateResolver())->resolveForDocument((int)$row->id,(int)$row->issuer_profile_id,(string)config('FiscalPdfProvider')->provider,$this->typeCode((string)$row->document_type));$template=$selection->templateCode;$templateSource=$selection->source; } catch (Throwable $e) { $template='-';$templateSource=$e->getMessage()==='FISCAL_PDF_TEMPLATE_MISSING'?'No existe una plantilla activa para el proveedor, emisor y tipo documental actuales.':'No fue posible resolver la plantilla fiscal.'; }
+            $pdfButton = js_anchor('Regenerar PDF', ['class'=>'btn btn-sm btn-primary fiscal-regenerate-pdf','data-document-id'=>$row->id,'data-document-label'=>trim($row->series.' '.$row->folio),'data-uuid'=>$row->uuid,'data-template'=>$template,'data-template-source'=>$templateSource]);
+        }
         if (!$advanced) {
             if ($row->pdf_available && $this->allowed('fiscal_pdf_download')) $items[] = anchor(get_uri('fiscal/documents/'.$row->id.'/pdf/download'), 'Descargar PDF');
-            if ($row->xml_available && !empty($row->uuid) && $this->allowed('fiscal_pdf_generate') && $this->allowed('fiscal.advanced.regenerate_pdf')) {
-                try { $selection=(new FiscalPdfTemplateResolver())->resolveForDocument((int)$row->id,(int)$row->issuer_profile_id,(string)config('FiscalPdfProvider')->provider,$this->typeCode((string)$row->document_type));$template=$selection->templateCode;$templateSource=$selection->source; } catch (Throwable $e) { $template='-';$templateSource=$e->getMessage()==='FISCAL_PDF_TEMPLATE_MISSING'?'No existe una plantilla activa para el proveedor, emisor y tipo documental actuales.':'No fue posible resolver la plantilla fiscal.'; }
-                $items[] = js_anchor('Regenerar PDF', ['class'=>'fiscal-regenerate-pdf','data-document-id'=>$row->id,'data-document-label'=>trim($row->series.' '.$row->folio),'data-uuid'=>$row->uuid,'data-template'=>$template,'data-template-source'=>$templateSource]);
-            }
             $items[] = '<span class="text-muted" title="Disponible en un incremento posterior">Enviar</span>';
             if ($this->allowed('fiscal_cancel_request')&&$this->canCancel($row)) $items[] = modal_anchor(get_uri('fiscal/invoices/cancel/form'),'Cancelar',['data-post-document_id'=>$row->id]);
             if ($this->allowed('fiscal_status_query')&&$row->cancellation_request_id&&$row->cancellation_status!=='cancelled') $items[] = modal_anchor(get_uri('fiscal/invoices/cancellation/status/form'),'Consultar estatus',['data-post-document_id'=>$row->id]);
             if ($row->cancellation_ack_available&&$this->allowed('fiscal_cancellation_receipt_view')) $items[] = anchor(get_uri('fiscal/invoices/cancellation/ack/'.$row->cancellation_request_id),'Ver acuse');
             if ($row->related_sales) $items[] = anchor(get_uri('fiscal/invoices/'.$row->id), 'Ver venta o ventas relacionadas');
-            return '<div class="dropdown"><button class="btn btn-default btn-sm dropdown-toggle" data-bs-toggle="dropdown">Acciones</button><div class="dropdown-menu dropdown-menu-end">'
+            return ($pdfButton ?? '') . '<div class="dropdown"><button class="btn btn-default btn-sm dropdown-toggle" data-bs-toggle="dropdown">Acciones</button><div class="dropdown-menu dropdown-menu-end">'
                 .implode('', array_map(static fn($item) => '<div class="dropdown-item">'.$item.'</div>', $items)).'</div></div>';
         }
         $pdfConfig = config('FiscalPdfProvider');
         $provider = (string) $pdfConfig->provider;
-        if ($this->allowed('fiscal_pdf_generate')
+        if (!isset($pdfButton) && $this->allowed('fiscal_pdf_generate')
             && (!$row->pdf_available || $this->allowed('fiscal.advanced.regenerate_pdf'))) {
             $providerLabel = $this->pdfProviderLabel($provider);
             $actionLabel = $row->pdf_available ? 'Regenerar PDF' : 'Generar PDF';
@@ -148,7 +148,7 @@ final class InvoiceModule extends Security_Controller
         if ($this->allowed('fiscal_cancel_request')&&$this->canCancel($row)) $items[] = modal_anchor(get_uri('fiscal/invoices/cancel/form'),'Cancelar',['data-post-document_id'=>$row->id]);
         if ($row->cancellation_ack_available && $this->allowed('fiscal_cancellation_receipt_view')) $items[] = anchor(get_uri('fiscal/invoices/cancellation/ack/'.$row->cancellation_request_id), 'Ver acuse');
         if ($this->allowed('fiscal_status_query')&&$row->cancellation_request_id&&$row->cancellation_status!=='cancelled') $items[] = modal_anchor(get_uri('fiscal/invoices/cancellation/status/form'),'Consultar estatus',['data-post-document_id'=>$row->id]);
-        return '<div class="dropdown"><button class="btn btn-default btn-sm dropdown-toggle" data-bs-toggle="dropdown">Acciones</button><div class="dropdown-menu dropdown-menu-end">'
+        return ($pdfButton ?? '') . '<div class="dropdown"><button class="btn btn-default btn-sm dropdown-toggle" data-bs-toggle="dropdown">Acciones</button><div class="dropdown-menu dropdown-menu-end">'
             .implode('', array_map(static fn($item) => '<div class="dropdown-item">'.$item.'</div>', $items)).'</div></div>';
     }
 

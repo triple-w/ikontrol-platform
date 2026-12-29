@@ -16,15 +16,18 @@ final class FiscalCsdReadinessService
     }
 
     /** @return array<string, mixed> */
-    public function inspect(?object $issuer): array
+    public function inspect(?object $issuer, ?int $certificateId = null): array
     {
         if (! $issuer || empty($issuer->id)) {
             return $this->result(false, false, 'certificate_missing', 'No hay un CSD registrado.', null, 0);
         }
 
-        $certificates = $this->db->table('fiscal_issuer_certificates')
-            ->where(['issuer_profile_id' => (int) $issuer->id, 'deleted' => 0])
-            ->orderBy('is_default', 'DESC')
+        $builder = $this->db->table('fiscal_issuer_certificates')
+            ->where(['issuer_profile_id' => (int) $issuer->id, 'deleted' => 0]);
+        if ($certificateId !== null) {
+            $builder->where('id', $certificateId);
+        }
+        $certificates = $builder->orderBy('is_default', 'DESC')
             ->orderBy('valid_to', 'DESC')
             ->orderBy('id', 'DESC')
             ->get()->getResult();
@@ -37,6 +40,9 @@ final class FiscalCsdReadinessService
         $fallbackPriority = PHP_INT_MAX;
         foreach ($certificates as $certificate) {
             try {
+                if (!self::matchesIssuer($issuer, $certificate)) {
+                    throw new \RuntimeException('CSD_ISSUER_MISMATCH');
+                }
                 $status = $this->evaluator !== null
                     ? ($this->evaluator)($certificate)
                     : (new CsdOperationalStatusService($this->db))->forCertificate($certificate);
@@ -66,6 +72,14 @@ final class FiscalCsdReadinessService
     }
 
     /** @return array<string, mixed> */
+    public static function matchesIssuer(object $issuer, object $certificate): bool
+    {
+        $rfc = strtoupper(trim((string) ($issuer->rfc ?? '')));
+        return $rfc !== '' && (int) ($issuer->id ?? 0) > 0
+            && (int) $issuer->id === (int) ($certificate->issuer_profile_id ?? 0)
+            && $rfc === strtoupper(trim((string) ($certificate->certificate_rfc ?? '')));
+    }
+
     private function result(bool $registered, bool $ready, string $code, string $label, ?object $certificate, int $count): array
     {
         return [

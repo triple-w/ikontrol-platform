@@ -27,10 +27,22 @@ final class TimbradorXpress extends BaseConfig
     public function __construct()
     {
         parent::__construct();
-        $fiscalEnvironment=strtolower(trim((string)env('fiscal.environment','development')));
-        $this->environment=FiscalRuntimeContext::transportFor($fiscalEnvironment);
-        $legacyEnvironment=strtolower(trim((string)env('TIMBRADORXPRESS_ENVIRONMENT','')));
-        if($legacyEnvironment!==''&&$legacyEnvironment!==$this->environment)throw new RuntimeException('TIMBRADORXPRESS_ENVIRONMENT no coincide con fiscal.environment.');
+        $this->environment = (string) env('TIMBRADORXPRESS_ENVIRONMENT', '');
+        $flag = env('TIMBRADORXPRESS_PRODUCTION_ENABLED', null);
+        $mode = env('fiscal.environment', '');
+        $sandbox = $this->environment === 'sandbox'
+            && in_array($mode, ['development', 'sandbox'], true)
+            && in_array($flag, [false, 'false', '0', 0], true)
+            && trim((string) env('TIMBRADORXPRESS_APIKEY_PRODUCTION', '')) === '';
+        $production = $this->environment === 'production' && $mode === 'production'
+            && defined('ENVIRONMENT') && ENVIRONMENT === 'production'
+            && env('fiscal.runtimeMode', '') === 'production'
+            && in_array($flag, [true, 'true', '1', 1], true)
+            && PHP_SAPI !== 'cli-server'
+            && !in_array($_SERVER['SERVER_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+        if (!$sandbox && !$production) {
+            throw new RuntimeException('PAC_CONFIGURATION_MISMATCH');
+        }
         $this->productionEnabled=filter_var(env('TIMBRADORXPRESS_PRODUCTION_ENABLED',false),FILTER_VALIDATE_BOOL);
         $sandbox=(string)env('TIMBRADORXPRESS_BASE_URL_SANDBOX',self::SANDBOX_URL);
         $production=(string)env('TIMBRADORXPRESS_BASE_URL_PRODUCTION',self::PRODUCTION_URL);
@@ -42,6 +54,22 @@ final class TimbradorXpress extends BaseConfig
         $this->requestTimeout=max(5,min(120,(int)env('TIMBRADORXPRESS_REQUEST_TIMEOUT',60)));
     }
     public function isConfigured():bool{return $this->apiKey!=='';}
+    public function assertTransport(): void
+    {
+        if (!$this->isConfigured() || $this->environment !== env('TIMBRADORXPRESS_ENVIRONMENT', '')) {
+            throw new RuntimeException('PAC_CONFIGURATION_MISSING');
+        }
+        if ($this->environment === 'sandbox') {
+            $this->assertSandbox();
+            if ($this->baseUrl === self::SANDBOX_URL && $this->soapWsdl === self::SANDBOX_SOAP_WSDL) return;
+        } elseif ($this->environment === 'production' && $this->productionEnabled
+            && defined('ENVIRONMENT') && ENVIRONMENT === 'production'
+            && $this->baseUrl === self::PRODUCTION_URL && $this->soapWsdl === self::PRODUCTION_SOAP_WSDL) {
+            return;
+        }
+        throw new RuntimeException('PAC_ENDPOINT_MISMATCH');
+    }
+
     public function assertSandbox():void
     {
         if($this->environment!=='sandbox'||$this->productionEnabled||!str_starts_with($this->baseUrl,'https://dev.timbradorxpress.mx/'))throw new RuntimeException('La primera prueba sólo está permitida en sandbox con producción deshabilitada.');

@@ -11,7 +11,16 @@
 <hr><h5><?php echo app_lang('fiscal_generation_environment'); ?></h5>
 <div class="row">
     <div class="col-md-6"><strong><?php echo app_lang('digital_seal_certificate'); ?>:</strong>
+        <?php $issuerId = (int) ($review['issuer']['issuer_profile_id'] ?? 0); ?>
+        <?php if (!$issuerId) { ?>
+            <span class="badge bg-warning"><?= esc(app_lang('review_select_issuer_first')) ?></span>
+            <a href="<?= esc(get_uri('fiscal/issuers'), 'attr') ?>" target="_blank" rel="noopener"><?= esc(app_lang('review_manage_issuer')) ?></a>
+        <?php } else { ?>
         <span class="badge <?php echo $csd_summary['ready']?'bg-success':'bg-warning'; ?>"><?php echo htmlspecialchars($csd_summary['label']); ?></span>
+            <?php if (!$csd_summary['ready']) { ?>
+                <a href="<?= esc(get_uri('fiscal/issuers/' . $issuerId . '/certificates'), 'attr') ?>" target="_blank" rel="noopener"><?= esc(app_lang('review_manage_csd')) ?></a>
+            <?php } ?>
+        <?php } ?>
     </div>
     <div class="col-md-6"><strong><?php echo app_lang('provider'); ?>:</strong>
         <?php echo $pac_status->provider==='fake'?app_lang('fake_pac'):htmlspecialchars($pac_status->provider); ?>

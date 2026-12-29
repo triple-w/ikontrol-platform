@@ -23,7 +23,7 @@ class SaleFiscalReadinessService
         $issuerId=$issuerProfile?(int)$issuerProfile->id:null;
         $issuer=(new IssuerFiscalReadinessService($db))->evaluate($issuerId,$companyId);
         $issuer['profile']=$issuerProfile;
-        $csd=(new FiscalCsdReadinessService($db))->inspect($issuerProfile);
+        $csd=$issuer['certificate']??(new FiscalCsdReadinessService($db))->inspect($issuerProfile);
         if(!$seriesId&&$issuerId){$defaultSeries=(new FiscalFolioService())->getDefaultSeries($issuerId,'ingreso');$seriesId=$defaultSeries?(int)$defaultSeries->id:null;}
         $series=['series_id'=>$seriesId,'is_ready'=>false,'errors'=>[],'preview'=>null,'record'=>null];
         if(!$seriesId)$series['errors'][]='Falta seleccionar una serie fiscal de ingreso.';else{$row=db_connect()->table('fiscal_series')->where(['id'=>$seriesId,'issuer_profile_id'=>$issuerId,'document_type'=>'ingreso','is_active'=>1,'deleted'=>0])->get(1)->getRow();if(!$row)$series['errors'][]='La serie de ingreso seleccionada no está activa para el emisor.';else{$series['record']=$row;$series['preview']=(new FiscalFolioService())->previewNextFolio($seriesId);$series['is_ready']=true;}}

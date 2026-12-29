@@ -63,9 +63,12 @@ class ClientProfiles extends Security_Controller
         $client = db_connect()->table('clients')->where(['id' => $clientId, 'deleted' => 0])->get()->getRow();
         $regimes = ['' => '-'] + (new Sat_tax_regimes_model())->getActiveDropdown(['code', 'description']);
         $uses = ['' => '-'] + (new Sat_cfdi_uses_model())->getActiveDropdown(['code', 'description']);
+        $regimeOptions = (new Sat_tax_regimes_model())->getActiveCompatibilityRows();
+        $useOptions = (new Sat_cfdi_uses_model())->getActiveCompatibilityRows();
         return $this->template->view('fiscal/client_profiles/modal_form', [
             'model_info' => $profile, 'client_id' => $clientId, 'client_info' => $client,
-            'regimes' => $regimes, 'uses' => $uses
+            'regimes' => $regimes, 'uses' => $uses,
+            'regime_options' => $regimeOptions, 'use_options' => $useOptions
         ]);
     }
 
@@ -81,6 +84,12 @@ class ClientProfiles extends Security_Controller
             echo json_encode(['success' => false, 'message' => app_lang('fiscal_country_code_invalid')]);
             return;
         }
+        try {
+            $taxResidencyCountry = (new \App\Services\Fiscal\FiscalCountryCodeResolver())->normalize((string) $this->request->getPost('tax_residency_country'));
+        } catch (\RuntimeException $e) {
+            echo json_encode(['success' => false, 'message' => app_lang('fiscal_country_code_invalid')]);
+            return;
+        }
 
         $data = [
             'profile_type' => 'receiver', 'client_id' => $clientId,
@@ -89,7 +98,7 @@ class ClientProfiles extends Security_Controller
             'tax_regime_id' => $this->request->getPost('tax_regime_id') ?: null,
             'fiscal_postal_code' => trim((string) $this->request->getPost('fiscal_postal_code')),
             'default_cfdi_use_id' => $this->request->getPost('default_cfdi_use_id') ?: null,
-            'tax_residency_country' => strtoupper(trim((string) $this->request->getPost('tax_residency_country'))),
+            'tax_residency_country' => $taxResidencyCountry,
             'foreign_tax_registration' => trim((string) $this->request->getPost('foreign_tax_registration')),
             'fiscal_street' => $this->nullablePost('fiscal_street'),
             'fiscal_external_number' => $this->nullablePost('fiscal_external_number'),
@@ -111,20 +120,16 @@ class ClientProfiles extends Security_Controller
                 return;
             }
         }
-        if ($status === 'ready') {
-            $probe = (object) $data;
-            $probe->id = $id ?: null;
-            $regime = $data['tax_regime_id'] ? (new Sat_tax_regimes_model())->get_one($data['tax_regime_id']) : null;
-            $use = $data['default_cfdi_use_id'] ? (new Sat_cfdi_uses_model())->get_one($data['default_cfdi_use_id']) : null;
-            if (!(new FiscalReadinessService())->evaluate($probe, $regime, $use)['is_ready']) $data['status'] = 'incomplete';
-        }
+        $probe=(object)$data;$probe->id=$id?:null;$regime=$data['tax_regime_id']?(new Sat_tax_regimes_model())->get_one($data['tax_regime_id']):null;$use=$data['default_cfdi_use_id']?(new Sat_cfdi_uses_model())->get_one($data['default_cfdi_use_id']):null;$readiness=(new FiscalReadinessService())->evaluate($probe,$regime,$use);
+        if($status==='ready'&&!$readiness['is_ready'])$data['status']='incomplete';
         if (!$id) {
             $data['created_by'] = $this->login_user->id;
             $data['created_at'] = get_current_utc_time();
         }
         $saved = $this->profiles->ci_save($data, $id);
         if ($saved && $data['is_default']) $this->profiles->setDefault($clientId, (int) $saved);
-        echo json_encode(['success' => (bool) $saved, 'id' => $saved, 'message' => $saved ? app_lang('record_saved') : app_lang('error_occurred')]);
+        $message=$saved?app_lang('record_saved'):app_lang('error_occurred');if($saved&&!$readiness['is_ready'])$message.=' El perfil se guardó como incompleto: '.implode(' ',$readiness['errors']);elseif($saved&&$readiness['warnings'])$message.=' Verificación pendiente: '.implode(' ',$readiness['warnings']);
+        echo json_encode(['success' => (bool) $saved, 'id' => $saved, 'message' => $message, 'readiness'=>$readiness]);
     }
 
     public function set_default(): void

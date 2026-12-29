@@ -6,6 +6,7 @@ namespace App\Controllers\Fiscal;
 use App\Controllers\Security_Controller;
 use App\Models\Fiscal\Fiscal_issuer_certificates_model;
 use App\Services\Fiscal\CsdCertificateService;
+use App\Services\Fiscal\FiscalCsdReadinessService;
 use App\Services\Fiscal\Signing\CsdCertificateSecretService;
 use App\Services\Fiscal\Signing\CsdOperationalStatusService;
 use App\Domain\Fiscal\Signing\CsdSecretException;
@@ -33,12 +34,14 @@ final class Certificates extends Security_Controller
     public function list_data($issuerId = 0): void
     {
         $this->guard(false);
-        $this->issuer((int) $issuerId);
+        $issuer = $this->issuer((int) $issuerId);
         $rows = [];
         $statusService = new CsdOperationalStatusService();
         foreach ($this->certificates->forIssuer((int) $issuerId)->getResult() as $certificate) {
             $actions = '';
-            $operational = $statusService->forCertificate($certificate);
+            $operational = FiscalCsdReadinessService::matchesIssuer($issuer, $certificate)
+                ? $statusService->forCertificate($certificate)
+                : ['ready'=>false, 'code'=>'issuer_mismatch', 'label'=>app_lang('csd_wrong_issuer')];
             if ($this->allowed(true) && !in_array($certificate->status, ['inactive', 'revoked_internal'], true)) {
                 if (in_array($operational['code'], ['private_files_unavailable', 'certificate_expired'], true)) {
                     $actions = modal_anchor(get_uri('fiscal/certificates/form'), '<i data-feather="upload" class="icon-16"></i>', [
@@ -56,6 +59,13 @@ final class Certificates extends Security_Controller
                             'data-post-certificate_id' => $certificate->id,
                         ]
                     );
+                }
+                if ($operational['ready'] && !$certificate->is_default && $certificate->status === 'valid') {
+                    $actions .= js_anchor(app_lang('csd_make_default'), [
+                        'data-action-url'=>get_uri('fiscal/certificates/prefer'),
+                        'data-post-id'=>$certificate->id, 'data-post-issuer_id'=>$issuerId,
+                        'data-act'=>'ajax-request', 'data-reload-on-success'=>'1',
+                    ]);
                 }
                 $actions .= js_anchor('<i data-feather="x" class="icon-16"></i>', [
                     'title' => app_lang('deactivate'), 'class' => 'delete',
@@ -110,6 +120,7 @@ final class Certificates extends Security_Controller
                 (bool) $this->request->getPost('is_default'),
                 (int) $this->login_user->id, true
             );
+            $this->refreshIncompleteIssuer($issuerId);
             echo json_encode([
                 'success' => true,
                 'message' => app_lang(($result['action'] ?? 'created') === 'reconfigured' ? 'csd_reconfigured' : 'csd_uploaded') . ' ' . app_lang('csd_local_validity_notice'),
@@ -161,6 +172,7 @@ final class Certificates extends Security_Controller
                 (int) $this->login_user->id,
                 true
             );
+            $this->refreshIncompleteIssuer((int) $certificate->issuer_profile_id);
             $this->secretResponse([
                 'success' => true,
                 'message' => app_lang('csd_password_configured'),
@@ -205,6 +217,58 @@ final class Certificates extends Security_Controller
         ];
 
         echo json_encode($payload);
+    }
+
+    // Re-evaluate an already submitted issuer after its missing CSD is configured.
+    private function refreshIncompleteIssuer(int $issuerId): void
+    {
+        try {
+            $db = db_connect();
+            $scope = ['id'=>$issuerId, 'profile_type'=>'issuer', 'status'=>'incomplete'];
+            $issuer = $db->table('fiscal_profiles')->where($scope)->get(1)->getRow();
+            if (!$issuer) return;
+            $readiness = (new \App\Services\Fiscal\IssuerFiscalReadinessService($db))
+                ->evaluate($issuerId, (int) $issuer->company_id);
+            if ($readiness['is_ready']) {
+                $db->table('fiscal_profiles')->where($scope)->update([
+                    'status'=>'ready', 'updated_at'=>get_current_utc_time(),
+                ]);
+            }
+        } catch (\Throwable) {
+            // The upload has already committed. Never prompt a duplicate upload.
+            log_message('warning', 'Issuer readiness refresh failed for {id}', ['id'=>$issuerId]);
+        }
+    }
+
+    public function prefer(): void
+    {
+        $this->guard(true);
+        $issuerId = (int) $this->request->getPost('issuer_id');
+        $id = (int) $this->request->getPost('id');
+        $issuer = $this->issuer($issuerId);
+        $db = db_connect();
+        $ok = false;
+        if ($db->transBegin()) {
+            try {
+                $scope = ['issuer_profile_id'=>$issuerId, 'deleted'=>0];
+                $table = 'fiscal_issuer_certificates';
+                if (!$db->table($table)->where($scope)->update(['is_default'=>0])) {
+                    throw new \RuntimeException();
+                }
+                $record = $this->certificates->active($id);
+                if (!$record || !FiscalCsdReadinessService::matchesIssuer($issuer, $record)
+                    || !(new CsdOperationalStatusService())->forCertificate($record)['ready']
+                    || !$db->table($table)->where($scope + ['id'=>$id, 'status'=>'valid'])
+                        ->update(['is_default'=>1, 'updated_at'=>get_current_utc_time()])
+                    || $db->affectedRows() !== 1 || !$db->transStatus() || !$db->transCommit()) {
+                    throw new \RuntimeException();
+                }
+                $ok = true;
+            } catch (\Throwable) {
+                $db->transRollback();
+            }
+        }
+        echo json_encode(['success'=>$ok, 'message'=>app_lang($ok ? 'record_saved' : 'error_occurred')]);
     }
 
     public function deactivate(): void

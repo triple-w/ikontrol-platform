@@ -16,7 +16,7 @@
             ?>
             <style type="text/css">
                 html, body {
-                    background-image: url('<?php echo $background_url; ?>');
+                    <?php if ($background_url) { ?>background-image: url('<?php echo esc($background_url, 'attr'); ?>');<?php } ?>
                     background-size:cover;
                 }
             </style>

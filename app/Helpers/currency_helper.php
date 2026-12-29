@@ -384,3 +384,31 @@ if (!function_exists('get_paid_status_tolarance')) {
     }
 
 }
+
+
+// Invoice input is localized, while stored decimals always use a point.
+function invoice_decimal_input($value): string {
+    if (!is_string($value) && !is_int($value)) {
+        throw new InvalidArgumentException(app_lang('invoice_invalid_decimal'));
+    }
+    $text = trim((string) $value);
+    $comma = get_setting('decimal_separator') === ',';
+    $pattern = $comma
+        ? '/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d{1,6})?$/D'
+        : '/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,6})?$/D';
+    if (!preg_match($pattern, $text)) {
+        throw new InvalidArgumentException(app_lang('invoice_invalid_decimal'));
+    }
+    return $comma ? str_replace(',', '.', str_replace('.', '', $text)) : str_replace(',', '', $text);
+}
+
+function invoice_decimal_field($value): string {
+    $text = (string) $value;
+    if (!preg_match('/^\d+(?:\.\d+)?$/D', $text)) {
+        return '';
+    }
+    if (str_contains($text, '.')) {
+        $text = rtrim(rtrim($text, '0'), '.');
+    }
+    return get_setting('decimal_separator') === ',' ? str_replace('.', ',', $text) : $text;
+}

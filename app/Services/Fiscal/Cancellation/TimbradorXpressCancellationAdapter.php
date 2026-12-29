@@ -28,7 +28,7 @@ final class TimbradorXpressCancellationAdapter implements FiscalCancellationAdap
         if(!class_exists(\SoapClient::class)&&$this->clientFactory===null)return['status'=>'transport_not_sent','code'=>'SOAP_EXTENSION_MISSING','message'=>'La extensión SOAP no está disponible para cancelar o consultar el CFDI.','ack_base64'=>null,'request_sent'=>false,'http_status'=>0,'operation'=>$operation];
         try{
             $factory=$this->clientFactory??static fn(string$wsdl,array$options)=>new \SoapClient($wsdl,$options);
-            $client=is_callable($factory)?$factory($config->soapWsdl,['exceptions'=>true,'trace'=>false,'cache_wsdl'=>WSDL_CACHE_NONE,'connection_timeout'=>$config->connectTimeout,'stream_context'=>stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]])]):$factory;
+            $client=is_callable($factory)?$factory($config->soapWsdl,['location'=>explode('?', $config->soapWsdl, 2)[0],'exceptions'=>true,'trace'=>false,'cache_wsdl'=>WSDL_CACHE_NONE,'connection_timeout'=>$config->connectTimeout,'stream_context'=>stream_context_create(['http'=>['follow_location'=>0,'max_redirects'=>0],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]])]):$factory;
             $raw=$client->__soapCall($operation,[['apikey'=>$config->apiKey]+$params]);
             $body=is_string($raw)?$raw:json_encode($raw,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
             return$this->interpret($body,200,$operation);
