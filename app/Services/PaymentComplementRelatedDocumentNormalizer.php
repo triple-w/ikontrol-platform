@@ -28,6 +28,7 @@ final class PaymentComplementRelatedDocumentNormalizer
                 throw new RuntimeException('El CFDI interno ya no esta timbrado, vigente o PPD.');
             }
             $source = $historical->resolve((int) $row->fiscal_document_id);
+            $remainingTaxes = $historical->remainingForDocument($source, (int) $row->fiscal_document_id);
             $documents[] = $this->normalize([
                 'source_type' => 'internal',
                 'source_id' => (int) $row->id,
@@ -44,7 +45,7 @@ final class PaymentComplementRelatedDocumentNormalizer
                 'previous_balance' => (string) $row->previous_balance,
                 'paid_amount' => (string) $row->amount_paid,
                 'remaining_balance' => (string) $row->remaining_balance,
-                'taxes' => $historical->prorate($source, (string) $row->amount_paid, (string) $row->previous_balance),
+                'taxes' => $historical->prorateTaxes($remainingTaxes, (string) $row->amount_paid, (string) $row->previous_balance),
             ]);
         }
 

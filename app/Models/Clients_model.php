@@ -196,7 +196,7 @@ class Clients_model extends Crud_model {
                    FROM $invoices_table
                    LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id=$invoices_table.id
                    $credit_notes_join
-                   WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND $invoices_table.status IN ('not_paid','partially_paid','paid')
+                   WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'')<>'cancelled' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled'
                    GROUP BY $invoices_table.client_id    
                    ) AS invoice_details ON invoice_details.client_id= $clients_table.id 
                        

@@ -15,6 +15,40 @@ final class PaymentComplementFiscalSnapshotService
     {
     }
 
+    /** Resolve the active profile that matches the immutable receiver of related stamped CFDIs. */
+    public function resolveReceiver(int $clientId, ?int $complementId = null): ?object
+    {
+        $environment = \App\Services\Fiscal\FiscalRuntimeContext::fiscalEnvironment(config('Fiscal'));
+        $expectedRfcs = [];
+        $profileIds = [];
+        if ($complementId) {
+            $rows = $this->db->table('payment_complement_documents pcd')
+                ->select('fd.receiver_profile_id,r.rfc')
+                ->join('payment_complement_payments p', 'p.id=pcd.payment_complement_payment_id')
+                ->join('fiscal_documents fd', 'fd.id=pcd.fiscal_document_id')
+                ->join('fiscal_document_receivers r', 'r.fiscal_document_id=fd.id', 'left')
+                ->where(['p.payment_complement_id' => $complementId, 'p.deleted' => 0, 'pcd.deleted' => 0])
+                ->get()->getResult();
+            foreach ($rows as $row) {
+                if (!empty($row->receiver_profile_id)) $profileIds[(int) $row->receiver_profile_id] = true;
+                if (trim((string) ($row->rfc ?? '')) !== '') $expectedRfcs[strtoupper(trim((string) $row->rfc))] = true;
+            }
+        }
+        if (count($expectedRfcs) > 1) throw new RuntimeException('Los CFDI relacionados tienen receptores fiscales distintos.');
+        $query = $this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code,tr.is_active tax_regime_active,tr.applies_to_individual regime_individual,tr.applies_to_company regime_company,cu.code cfdi_use_code,cu.is_active cfdi_use_active,cu.applies_to_individual use_individual,cu.applies_to_company use_company')
+            ->join('sat_tax_regimes tr', 'tr.id=fp.tax_regime_id', 'left')
+            ->join('sat_cfdi_uses cu', 'cu.id=fp.default_cfdi_use_id', 'left')
+            ->where(['fp.client_id' => $clientId, 'fp.profile_type' => 'receiver', 'fp.environment' => $environment, 'fp.deleted' => 0])
+            ->whereIn('fp.status', ['active', 'ready']);
+        $profiles = $query->orderBy('fp.is_default', 'DESC')->orderBy('fp.id', 'DESC')->get()->getResult();
+        usort($profiles, fn(object $a, object $b): int => (int) isset($profileIds[(int) $b->id]) <=> (int) isset($profileIds[(int) $a->id]));
+        foreach ($profiles as $profile) {
+            if ($expectedRfcs && !isset($expectedRfcs[strtoupper(trim((string) $profile->rfc))])) continue;
+            return $profile;
+        }
+        return null;
+    }
+
     public function compose(int $id, bool $preferFrozen = true): array
     {
         if ($preferFrozen && ($frozen = $this->frozen($id))) return $frozen;
@@ -22,10 +56,7 @@ final class PaymentComplementFiscalSnapshotService
         if (!$complement || !in_array($complement->status, ['draft', 'complete_draft', 'stamped'], true)) throw new RuntimeException('El complemento no existe.');
         $issuerResolver = new \App\Services\Fiscal\FiscalIssuerResolver($this->db);
         $issuer = $complement->issuer_profile_id ? $issuerResolver->resolveById((int) $complement->issuer_profile_id) : $issuerResolver->resolve();
-        $receiver = $this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code')
-            ->join('sat_tax_regimes tr', 'tr.id=fp.tax_regime_id', 'left')
-            ->where(['fp.client_id' => $complement->client_id, 'fp.profile_type' => 'receiver','fp.environment'=>\App\Services\Fiscal\FiscalRuntimeContext::fiscalEnvironment(config('Fiscal'))])
-            ->whereIn('fp.status', ['active', 'ready'])->orderBy('fp.is_default', 'DESC')->orderBy('fp.id','DESC')->get(1)->getRow();
+        $receiver = $this->resolveReceiver((int) $complement->client_id, $id);
         if (!$issuer) throw new RuntimeException('No existe un emisor fiscal con CSD vigente.');
         if (!$receiver) throw new RuntimeException('El cliente no tiene un perfil fiscal receptor vigente.');
 
