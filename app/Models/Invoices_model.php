@@ -21,11 +21,13 @@ class Invoices_model extends Crud_model {
         $users_table = $this->db->prefixTable('users');
         $credit_note_join = '';
         $credit_note_select = '0 AS credit_note_applied';
+        $settled_amount = 'IFNULL(payments_table.payment_received,0)';
         if ($this->db->tableExists('fiscal_credit_notes') && $this->db->tableExists('fiscal_documents')) {
             $credit_notes_table = $this->db->prefixTable('fiscal_credit_notes');
             $fiscal_documents_table = $this->db->prefixTable('fiscal_documents');
             $credit_note_select = 'IFNULL(credit_table.credit_note_applied,0) AS credit_note_applied';
             $credit_note_join = "LEFT JOIN (SELECT n.source_invoice_id,SUM(n.total) credit_note_applied FROM $credit_notes_table n JOIN $fiscal_documents_table e ON e.id=n.fiscal_document_id WHERE n.deleted=0 AND n.status='stamped' AND e.deleted=0 AND e.status<>'cancelled' AND e.cancelled_at IS NULL GROUP BY n.source_invoice_id) credit_table ON credit_table.source_invoice_id=$invoices_table.id";
+            $settled_amount = '(IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credit_note_applied,0))';
         }
 
         $tolarance = get_paid_status_tolarance();
@@ -117,17 +119,17 @@ class Invoices_model extends Crud_model {
         if ($status === "draft") {
             $where .= " AND $invoices_table.status='draft' AND IFNULL(payments_table.payment_received,0)<=0";
         } else if ($status === "not_paid") {
-            $where .= " AND $invoices_table.type = 'invoice' AND $invoices_table.status ='not_paid' AND IFNULL(payments_table.payment_received,0)<=0";
+            $where .= " AND $invoices_table.type = 'invoice' AND COALESCE($invoices_table.status,'') NOT IN ('draft','cancelled') AND $settled_amount<=0 AND TRUNCATE($invoices_table.invoice_total,2)>$tolarance";
         } else if ($status === "partially_paid") {
-            $where .= " AND $invoices_table.type = 'invoice' AND ($invoices_table.status='partially_paid' OR ($invoices_table.status='not_paid' AND IFNULL(payments_table.payment_received,0)>0 AND IFNULL(payments_table.payment_received,0)<$invoices_table.invoice_total-$tolarance))";
+            $where .= " AND $invoices_table.type = 'invoice' AND COALESCE($invoices_table.status,'') NOT IN ('draft','cancelled') AND TRUNCATE($settled_amount,2)>0 AND TRUNCATE($settled_amount,2)<$invoices_table.invoice_total-$tolarance";
         } else if ($status === "fully_paid") {
-            $where .= " AND $invoices_table.type = 'invoice' AND ($invoices_table.status='paid' OR ($invoices_table.status='not_paid' AND TRUNCATE(IFNULL(payments_table.payment_received,0),2)>=$invoices_table.invoice_total-$tolarance))";
+            $where .= " AND $invoices_table.type = 'invoice' AND COALESCE($invoices_table.status,'') NOT IN ('draft','cancelled') AND TRUNCATE($settled_amount,2)>=$invoices_table.invoice_total-$tolarance";
         } else if ($status === "overdue") {
-            $where .= " AND $invoices_table.type = 'invoice' AND $invoices_table.status IN ('not_paid','partially_paid') AND $invoices_table.due_date<'$now' AND TRUNCATE(IFNULL(payments_table.payment_received,0),2)<$invoices_table.invoice_total-$tolarance";
+            $where .= " AND $invoices_table.type = 'invoice' AND COALESCE($invoices_table.status,'') NOT IN ('draft','cancelled') AND $invoices_table.due_date<'$now' AND TRUNCATE($settled_amount,2)<$invoices_table.invoice_total-$tolarance";
         } else if ($status === "cancelled") {
             $where .= " AND $invoices_table.type = 'invoice' AND $invoices_table.status='cancelled' ";
         } else if ($status == "not_paid_and_partially_paid") {
-            $where .= " AND $invoices_table.type = 'invoice' AND $invoices_table.status IN ('not_paid','partially_paid') AND IFNULL(payments_table.payment_received,0)<$invoices_table.invoice_total-$tolarance";
+            $where .= " AND $invoices_table.type = 'invoice' AND COALESCE($invoices_table.status,'') NOT IN ('draft','cancelled') AND TRUNCATE($settled_amount,2)<$invoices_table.invoice_total-$tolarance";
         } else if ($status == "credited") {
             $where .= " AND $invoices_table.type = 'invoice' AND $invoices_table.status='credited' ";
         }
@@ -368,28 +370,28 @@ LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $pa
             FROM $invoices_table
 LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id = $invoices_table.id
             $credit_status_join
-            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'')<>'cancelled' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND (IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0))>=($invoices_table.invoice_total-$tolarance) $where
+            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'') NOT IN ('cancelled','draft') AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND (IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0))>=($invoices_table.invoice_total-$tolarance) $where
             GROUP BY currency";
 
         $partially_paid = "SELECT SUM($invoices_table.invoice_total) AS total, SUM(1) AS count, (SELECT $clients_table.currency FROM $clients_table WHERE $clients_table.id=$invoices_table.client_id) AS currency
             FROM $invoices_table
 LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id = $invoices_table.id
             $credit_status_join
-            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'')<>'cancelled' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND (IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0))>0 AND TRUNCATE(IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0),2)<$invoices_table.invoice_total-$tolarance $where
+            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'') NOT IN ('cancelled','draft') AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND (IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0))>0 AND TRUNCATE(IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0),2)<$invoices_table.invoice_total-$tolarance $where
             GROUP BY currency";
 
         $not_paid = "SELECT SUM($invoices_table.invoice_total) AS total, SUM(1) AS count, (SELECT $clients_table.currency FROM $clients_table WHERE $clients_table.id=$invoices_table.client_id) AS currency
             FROM $invoices_table            
 LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id = $invoices_table.id
             $credit_status_join
-            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'')<>'cancelled' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND IFNULL(payments_table.payment_received,0)<=0 AND IFNULL(credit_table.credited,0)<=0 $where
+            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'') NOT IN ('cancelled','draft') AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND IFNULL(payments_table.payment_received,0)<=0 AND IFNULL(credit_table.credited,0)<=0 $where
             GROUP BY currency";
 
         $overdue = "SELECT SUM($invoices_table.invoice_total - IFNULL(payments_table.payment_received,0) - IFNULL(credit_table.credited,0)) AS total , SUM(1) AS count, (SELECT $clients_table.currency FROM $clients_table WHERE $clients_table.id=$invoices_table.client_id) AS currency
             FROM $invoices_table
 LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id = $invoices_table.id
             $credit_status_join
-            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'')<>'cancelled' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND $invoices_table.due_date<'$now' AND TRUNCATE(IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0),2)<$invoices_table.invoice_total-$tolarance $where
+            WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.status,'') NOT IN ('cancelled','draft') AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND $invoices_table.due_date<'$now' AND TRUNCATE(IFNULL(payments_table.payment_received,0)+IFNULL(credit_table.credited,0),2)<$invoices_table.invoice_total-$tolarance $where
             GROUP BY currency";
 
         $payments_total = 0;

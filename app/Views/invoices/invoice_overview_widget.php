@@ -183,7 +183,13 @@ if ($total_invoices) {
                                 <h3 class="<?php echo $wallet_balance ? "mt20" : "mt40"; ?> mb0 text-primary <?php echo $payments == 0 ? 'text-off text-default' : ''; ?>"><?php echo to_currency($payments, $currency_symbol); ?></h3>
                                 <div><?php echo app_lang("payments"); ?></div>
 
-                                <h3 class="<?php echo $wallet_balance ? "mt20" : "mt40"; ?> mb0 text-danger <?php echo $due == 0 ? 'text-off text-default' : ''; ?>"><?php echo to_currency($due, $currency_symbol); ?></h3>
+                                <h3 class="mt20 mb0 text-warning <?php echo ($invoices_info->credit_notes_total ?? 0) == 0 ? 'text-off text-default' : ''; ?>"><?php echo to_currency($invoices_info->credit_notes_total ?? 0, $currency_symbol); ?></h3>
+                                <div>Notas de crédito aplicadas</div>
+
+                                <h3 class="mt20 mb0 text-info"><?php echo to_currency($invoices_info->net_invoices_total ?? $total_invoiced, $currency_symbol); ?></h3>
+                                <div>Facturación neta</div>
+
+                                <h3 class="mt20 mb0 text-danger <?php echo $due == 0 ? 'text-off text-default' : ''; ?>"><?php echo to_currency($due, $currency_symbol); ?></h3>
                                 <div><?php echo app_lang("due"); ?></div>
 
                                 <?php if ($wallet_balance) { ?>
