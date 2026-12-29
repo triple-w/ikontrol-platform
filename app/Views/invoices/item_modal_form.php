@@ -113,6 +113,19 @@
                     newData: result.data,
                     dataId: result.id
                 });
+                appAjaxRequest({
+                    url: "<?php echo get_uri('invoices/view/' . (int)$invoice_id); ?>",
+                    type: "POST",
+                    dataType: "json",
+                    data: {view_type: "invoice_meta"},
+                    success: function(summary) {
+                        if (!summary || !summary.success) return;
+                        $("#invoice-details-top-bar").html(summary.top_bar);
+                        $("#invoice-total-section").html(summary.invoice_total_section);
+                        if (summary.payment_summary) $("#invoice-payment-summary").replaceWith(summary.payment_summary);
+                        if (summary.invoice_info) $("#invoice-details-invoice-info").replaceWith(summary.invoice_info);
+                    }
+                });
             }
         });
 

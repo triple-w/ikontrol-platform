@@ -988,6 +988,8 @@ class Invoices extends Security_Controller {
                         "success" => true,
                         "invoice_total_section" => $invoice_total_section,
                         "top_bar" => $this->template->view("invoices/invoice_top_bar",  $view_data),
+                        "payment_summary" => $this->template->view("invoices/payments/summary", $view_data),
+                        "invoice_info" => $this->template->view("invoices/invoice_info", $view_data),
                     ));
                 } else {
                     return $this->template->rander("invoices/view", $view_data);

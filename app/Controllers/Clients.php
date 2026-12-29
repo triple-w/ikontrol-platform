@@ -208,7 +208,7 @@ class Clients extends Security_Controller {
 
         $due = 0;
         if ($data->invoice_value) {
-            $due = ignor_minor_value($data->invoice_value - $data->payment_received);
+            $due = ignor_minor_value($data->invoice_value - $data->payment_received - (float)($data->credit_note_applied ?? 0));
         }
 
         $client_labels = make_labels_view_data($data->labels_list, true);

@@ -19,7 +19,23 @@ final class PaymentComplementReadinessService
         $add=static function(string$section,string$label,bool$ok,string$detail,string$resolution='',bool$warning=false)use(&$checks,&$blockers,&$warnings):void{$row=['section'=>$section,'label'=>$label,'severity'=>$ok?'correct':($warning?'warning':'error'),'detail'=>$detail,'resolution'=>$resolution];$checks[]=$row;if(!$ok){if($warning)$warnings[]=$detail;else$blockers[]=$detail;}};
         $complement=$this->db->table('payment_complements c')->select('c.*,cl.company_name,cl.vat_number')->join('clients cl','cl.id=c.client_id','left')->where(['c.id'=>$id,'c.deleted'=>0])->get(1)->getRow();
         $add('general','Cliente / receptor',(bool)($complement&&$complement->client_id&&!empty($complement->company_name)),$complement?'Cliente: '.($complement->company_name?:'#'.$complement->client_id):'Borrador inexistente.','Seleccione un cliente valido.');
-        $add('general','RFC receptor',(bool)($complement&&trim((string)$complement->vat_number)!==''),$complement&&$complement->vat_number?'RFC: '.$complement->vat_number:'El cliente no tiene RFC.','Complete el RFC fiscal.',true);
+        $environment=\App\Services\Fiscal\FiscalRuntimeContext::fiscalEnvironment(config('Fiscal'));
+        $issuer=null;
+        $issuerResolver=new \App\Services\Fiscal\FiscalIssuerResolver($this->db);
+        if($complement){$issuer=(int)($complement->issuer_profile_id??0)>0?$issuerResolver->resolveById((int)$complement->issuer_profile_id,null,$environment):$issuerResolver->resolve(null,$environment);}
+        $issuerCheck=$issuer?(new \App\Services\Fiscal\IssuerFiscalReadinessService($this->db))->evaluate((int)$issuer->id,isset($issuer->company_id)?(int)$issuer->company_id:null):['is_ready'=>false];
+        $add('general','Emisor fiscal',!empty($issuerCheck['is_ready']),$issuer?((string)$issuer->legal_name.' · '.(string)$issuer->rfc):'No hay un emisor fiscal disponible.','Seleccione un emisor completo y activo.');
+        $csd=$issuer?(new \App\Services\Fiscal\FiscalCsdReadinessService($this->db))->inspect($issuer):['ready'=>false,'label'=>'Falta seleccionar emisor.'];
+        $add('general','CSD',!empty($csd['ready']),(string)($csd['label']??'CSD no disponible.'),'Configure un CSD vigente y predeterminado para el emisor.');
+        $series=$issuer?$this->db->table('fiscal_series')->where(['issuer_profile_id'=>$issuer->id,'environment'=>$environment,'document_type'=>'pago','is_active'=>1,'deleted'=>0])->countAllResults():0;
+        $add('general','Serie P',$series>0,$series?'Serie de Pago activa.':'El emisor no tiene una serie fiscal activa para CFDI tipo P.','Active una serie de tipo Pago para el emisor seleccionado.');
+
+        $receiver=$complement?$this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code,tr.is_active tax_regime_active,tr.applies_to_individual regime_individual,tr.applies_to_company regime_company,cu.code cfdi_use_code,cu.is_active cfdi_use_active,cu.applies_to_individual use_individual,cu.applies_to_company use_company')
+            ->join('sat_tax_regimes tr','tr.id=fp.tax_regime_id','left')->join('sat_cfdi_uses cu','cu.id=fp.default_cfdi_use_id','left')
+            ->where(['fp.client_id'=>$complement->client_id,'fp.profile_type'=>'receiver','fp.environment'=>$environment])->whereIn('fp.status',['active','ready'])->orderBy('fp.is_default','DESC')->orderBy('fp.id','DESC')->get(1)->getRow():null;
+        $receiverReady=false;
+        if($receiver){$receiverReady=(new \App\Services\Fiscal\FiscalReadinessService())->evaluate($receiver,(object)['code'=>$receiver->tax_regime_code??'','is_active'=>(int)($receiver->tax_regime_active??0),'applies_to_individual'=>(int)($receiver->regime_individual??0),'applies_to_company'=>(int)($receiver->regime_company??0)],(object)['code'=>$receiver->cfdi_use_code??'','is_active'=>(int)($receiver->cfdi_use_active??0),'applies_to_individual'=>(int)($receiver->use_individual??0),'applies_to_company'=>(int)($receiver->use_company??0)])['is_ready']??false;}
+        $add('general','Perfil fiscal receptor',$receiverReady,$receiver?'RFC: '.$receiver->rfc:'El cliente no tiene un perfil fiscal receptor activo.','Complete el perfil fiscal receptor seleccionado.');
         $validDate=false;$dateError='Fecha fiscal invalida.';if($complement)try{(new FiscalIssueDatePolicy())->validate((string)$complement->issue_date);$validDate=true;}catch(\Throwable$e){$dateError=$e->getMessage();}
         $add('general','Fecha del complemento',$validDate,$validDate?'Fecha fiscal dentro de la ventana permitida.':$dateError,'Ajuste la fecha del complemento.');
 

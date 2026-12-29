@@ -326,7 +326,7 @@ $lang["users"] = "Usuarios";
 $lang["primary_contact"] = "Contacto Primario";
 $lang["disable_login"] = "Desactivar Acceso";
 $lang["disable_login_help_message"] = "El usuario no podrá accesar el sistema!";
-$lang["email_login_details"] = "Enviar correo con dettales de Acceso.";
+$lang["email_login_details"] = "Enviar correo con detalles de acceso.";
 $lang["generate"] = "Generar";
 $lang["show_text"] = "Mostrar Texto";
 $lang["hide_text"] = "Ocultar Texto";
@@ -1209,7 +1209,7 @@ $lang["cancel_selection"] = "Cancele la selección";
 $lang["select_status"] = "Seleccione el status";
 
 $lang["add_multiple_tasks"] = "Añadir tareas multiples";
-$lang["save_and_add_more"] = "Guardarr y añadir más";
+$lang["save_and_add_more"] = "Guardar y añadir más";
 $lang["add_project_time"] = "Añadir tiempo de proyecto";
 $lang["add_to_do"] = "Añadir a lista Por Hacer ";
 $lang["hide_menus_from_topbar"] = "Ocultar menu de barra superior";
@@ -1235,7 +1235,7 @@ $lang["google_drive_client_id"] = "ID de Cliente";
 $lang["google_drive_client_secret"] = "Cliente Código Secreto";
 $lang["get_your_app_credentials_from_here"] = "Obtén las credenciales del app desde aquí:";
 $lang["remember_to_add_this_url_in_authorized_redirect_uri"] = "Recuerde añadir este url en Redireccionados Uris Autorizados";
-$lang["save_and_authorize"] = "Guardarr y Autorizar";
+$lang["save_and_authorize"] = "Guardar y autorizar";
 
 $lang["preview_next_key"] = "Siguiente (Tecla de Flecha derecha)";
 $lang["preview_previous_key"] = "Previo (Tecla de Flecha izquierda)";

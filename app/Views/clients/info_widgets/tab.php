@@ -56,7 +56,7 @@ if ($tab == "projects") {
     $card = "bg-coral";
     $icon = "compass";
     if (property_exists($client_info, "invoice_value")) {
-        $value = to_currency(ignor_minor_value($client_info->invoice_value - $client_info->payment_received), $client_info->currency_symbol);
+        $value = to_currency(ignor_minor_value($client_info->invoice_value - $client_info->payment_received - (float)($client_info->credit_note_applied ?? 0)), $client_info->currency_symbol);
     }
     if ($view_type == "client_dashboard") {
         $link = get_uri('invoices/index');

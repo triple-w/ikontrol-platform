@@ -26,6 +26,21 @@ class Clients_model extends Crud_model {
         $orders_table = $this->db->prefixTable('orders');
         $proposals_table = $this->db->prefixTable('proposals');
         $lead_source_table = $this->db->prefixTable('lead_source');
+        $fiscal_credit_notes_table = $this->db->prefixTable('fiscal_credit_notes');
+        $fiscal_documents_table = $this->db->prefixTable('fiscal_documents');
+
+        $credit_notes_join = '';
+        $credit_notes_sum = '0';
+        if ($this->db->tableExists('fiscal_credit_notes') && $this->db->tableExists('fiscal_documents')) {
+            $credit_notes_sum = 'SUM(IFNULL(credit_table.credit_note_applied,0))';
+            $credit_notes_join = "LEFT JOIN (
+                SELECT n.source_invoice_id, SUM(n.total) AS credit_note_applied
+                FROM $fiscal_credit_notes_table n
+                JOIN $fiscal_documents_table d ON d.id=n.fiscal_document_id
+                WHERE n.deleted=0 AND n.status='stamped' AND d.deleted=0 AND d.status<>'cancelled'
+                GROUP BY n.source_invoice_id
+            ) AS credit_table ON credit_table.source_invoice_id=$invoices_table.id";
+        }
 
         $where = "";
         $id = $this->_get_clean_value($options, "id");
@@ -164,7 +179,7 @@ class Clients_model extends Crud_model {
         }
 
 
-        $sql = "SELECT SQL_CALC_FOUND_ROWS $clients_table.*, CONCAT($users_table.first_name, ' ', $users_table.last_name) AS primary_contact, $users_table.id AS primary_contact_id, $users_table.image AS contact_avatar,  project_table.total_projects, IFNULL(invoice_details.payment_received,0) AS payment_received $select_custom_fieds,
+        $sql = "SELECT SQL_CALC_FOUND_ROWS $clients_table.*, CONCAT($users_table.first_name, ' ', $users_table.last_name) AS primary_contact, $users_table.id AS primary_contact_id, $users_table.image AS contact_avatar,  project_table.total_projects, IFNULL(invoice_details.payment_received,0) AS payment_received, IFNULL(invoice_details.credit_note_applied,0) AS credit_note_applied $select_custom_fieds,
                 (SELECT GROUP_CONCAT($users_table.id, '--::--', $users_table.first_name, ' ', $users_table.last_name, '--::--' , IFNULL($users_table.image,''), '--::--', $users_table.user_type) FROM $users_table WHERE $users_table.deleted=0 AND FIND_IN_SET($users_table.id, $clients_table.managers)) AS manager_list,
                 IFNULL(invoice_details.invoice_value,0) AS invoice_value,
                 (SELECT $users_table.phone FROM $users_table WHERE $users_table.client_id = $clients_table.id AND $users_table.deleted=0 AND $users_table.is_primary_contact=1) AS primary_contact_phone,
@@ -174,9 +189,14 @@ class Clients_model extends Crud_model {
         LEFT JOIN $users_table ON $users_table.client_id = $clients_table.id AND $users_table.deleted=0 AND $users_table.is_primary_contact=1 
         LEFT JOIN (SELECT client_id, COUNT(id) AS total_projects FROM $projects_table WHERE deleted=0 AND project_type='client_project' GROUP BY client_id) AS project_table ON project_table.client_id= $clients_table.id
         
-        LEFT JOIN (SELECT client_id, SUM(payments_table.payment_received) as payment_received, SUM($invoices_table.invoice_total) AS invoice_value FROM $invoices_table
-                   LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id=$invoices_table.id AND $invoices_table.deleted=0 AND $invoices_table.status='not_paid'
-                   WHERE $invoices_table.deleted=0 AND $invoices_table.status='not_paid'
+        LEFT JOIN (SELECT $invoices_table.client_id,
+                          SUM(payments_table.payment_received) AS payment_received,
+                          SUM($invoices_table.invoice_total) AS invoice_value,
+                          $credit_notes_sum AS credit_note_applied
+                   FROM $invoices_table
+                   LEFT JOIN (SELECT pa.invoice_id,SUM(pa.amount_applied) payment_received FROM $payment_allocations_table pa JOIN $invoice_payments_table p ON p.id=pa.invoice_payment_id WHERE pa.deleted=0 AND pa.status='active' AND p.deleted=0 AND p.status='active' GROUP BY pa.invoice_id) AS payments_table ON payments_table.invoice_id=$invoices_table.id
+                   $credit_notes_join
+                   WHERE $invoices_table.deleted=0 AND $invoices_table.type='invoice' AND COALESCE($invoices_table.commercial_status,'open')<>'cancelled' AND $invoices_table.status IN ('not_paid','partially_paid','paid')
                    GROUP BY $invoices_table.client_id    
                    ) AS invoice_details ON invoice_details.client_id= $clients_table.id 
                        

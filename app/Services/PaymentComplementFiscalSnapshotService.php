@@ -24,8 +24,8 @@ final class PaymentComplementFiscalSnapshotService
         $issuer = $complement->issuer_profile_id ? $issuerResolver->resolveById((int) $complement->issuer_profile_id) : $issuerResolver->resolve();
         $receiver = $this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code')
             ->join('sat_tax_regimes tr', 'tr.id=fp.tax_regime_id', 'left')
-            ->where(['fp.client_id' => $complement->client_id, 'fp.profile_type' => 'receiver'])
-            ->whereIn('fp.status', ['active', 'ready'])->orderBy('fp.is_default', 'DESC')->get(1)->getRow();
+            ->where(['fp.client_id' => $complement->client_id, 'fp.profile_type' => 'receiver','fp.environment'=>\App\Services\Fiscal\FiscalRuntimeContext::fiscalEnvironment(config('Fiscal'))])
+            ->whereIn('fp.status', ['active', 'ready'])->orderBy('fp.is_default', 'DESC')->orderBy('fp.id','DESC')->get(1)->getRow();
         if (!$issuer) throw new RuntimeException('No existe un emisor fiscal con CSD vigente.');
         if (!$receiver) throw new RuntimeException('El cliente no tiene un perfil fiscal receptor vigente.');
 
