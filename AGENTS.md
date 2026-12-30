@@ -11,6 +11,8 @@ Empieza por [estado actual](docs/CURRENT_STATE.md); después lee sólo el área 
 | CFDI, PAC y timbres | [Fiscal](docs/FISCAL.md) |
 | Cobros, aplicaciones y bancos | [Pagos](docs/PAYMENTS.md) |
 
+El [Contrato funcional y arquitectónico iKontrol v1.0](docs/architecture/IKONTROL_FUNCTIONAL_CONTRACT_V1.md) define las reglas de negocio aprobadas y las desviaciones pendientes.
+
 ## Reglas de trabajo
 
 - Este repositorio es la Base canónica. Navika es una fuente de comparación, nunca un reemplazo completo.

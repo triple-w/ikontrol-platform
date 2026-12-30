@@ -59,6 +59,7 @@ final class PaymentComplementReadinessService
             $add('general','FormaDePagoP'.$label,(bool)$catalog&&$form!=='99',$catalog&&$form!=='99'?$form.' activo':'FormaDePagoP inexistente, inactiva o incompatible con un pago recibido.','Seleccione una clave SAT activa y válida para el pago recibido.');
             $amountOk=FiscalDecimal::micros((string)$payment->amount)>0&&FiscalDecimal::micros((string)$payment->amount)<=FiscalDecimal::micros((string)($payment->source_amount??'0'));
             $add('general','Monto del pago'.$label,$amountOk,'Monto fiscal '.$payment->amount,'Los documentos no pueden exceder el pago administrativo.');
+            try{(new PaymentComplementDocumentEnvironmentGuard($this->db))->assertPending($id);}catch(\Throwable$e){$blockers[]=$e->getMessage();$checks[]=['section'=>'documents','label'=>'Ambiente documental'.$label,'severity'=>'error','detail'=>$e->getMessage(),'resolution'=>'Corrija los vínculos documentales del complemento antes de continuar.'];continue;}
             try{$documents=array_merge($documents,$normalizer->forPayment($id,(int)$payment->id));}catch(\Throwable$e){$blockers[]=$e->getMessage();$checks[]=['section'=>'documents','label'=>'Normalizacion'.$label,'severity'=>'error','detail'=>$e->getMessage(),'resolution'=>'Revise documentos e impuestos DR.'];}
         }
         $internal=count(array_filter($documents,static fn(array$d):bool=>$d['source_type']==='internal'));

@@ -38,7 +38,7 @@ final class PaymentComplementFiscalSnapshotService
         $query = $this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code,tr.is_active tax_regime_active,tr.applies_to_individual regime_individual,tr.applies_to_company regime_company,cu.code cfdi_use_code,cu.is_active cfdi_use_active,cu.applies_to_individual use_individual,cu.applies_to_company use_company')
             ->join('sat_tax_regimes tr', 'tr.id=fp.tax_regime_id', 'left')
             ->join('sat_cfdi_uses cu', 'cu.id=fp.default_cfdi_use_id', 'left')
-            ->where(['fp.client_id' => $clientId, 'fp.profile_type' => 'receiver', 'fp.environment' => $environment])/* status active */
+            ->where(['fp.client_id' => $clientId, 'fp.profile_type' => 'receiver'])
             ->whereIn('fp.status', ['active', 'ready']);
         $profiles = $query->orderBy('fp.is_default', 'DESC')->orderBy('fp.id', 'DESC')->get()->getResult();
         usort($profiles, fn(object $a, object $b): int => (int) isset($profileIds[(int) $b->id]) <=> (int) isset($profileIds[(int) $a->id]));
@@ -51,9 +51,11 @@ final class PaymentComplementFiscalSnapshotService
 
     public function compose(int $id, bool $preferFrozen = true): array
     {
-        if ($preferFrozen && ($frozen = $this->frozen($id))) return $frozen;
         $complement = $this->db->table('payment_complements')->where(['id' => $id, 'deleted' => 0])->get(1)->getRow();
         if (!$complement || !in_array($complement->status, ['draft', 'complete_draft', 'stamped'], true)) throw new RuntimeException('El complemento no existe.');
+        $guard = new PaymentComplementDocumentEnvironmentGuard($this->db);
+        $guard->assertPending($id);
+        if ($preferFrozen && ($frozen = $this->frozen($id))) { $guard->assertPending($id, $frozen); return $frozen; }
         $issuerResolver = new \App\Services\Fiscal\FiscalIssuerResolver($this->db);
         $issuer = $complement->issuer_profile_id ? $issuerResolver->resolveById((int) $complement->issuer_profile_id) : $issuerResolver->resolve();
         $receiver = $this->resolveReceiver((int) $complement->client_id, $id);
@@ -108,7 +110,9 @@ final class PaymentComplementFiscalSnapshotService
             $table = $this->db->protectIdentifiers($this->db->prefixTable('payment_complements'));
             $header = $this->db->query("SELECT * FROM {$table} WHERE id=? AND deleted=0 FOR UPDATE", [$id])->getRow();
             if (!$header || !in_array($header->status, ['draft', 'complete_draft'], true)) throw new RuntimeException('El complemento no admite snapshot fiscal.');
-            if ($frozen = $this->frozen($id)) { $this->db->transCommit(); return $frozen; }
+            $guard = new PaymentComplementDocumentEnvironmentGuard($this->db);
+            $guard->assertPending($id);
+            if ($frozen = $this->frozen($id)) { $guard->assertPending($id, $frozen); $this->db->transCommit(); return $frozen; }
             $out = $this->compose($id, false);
             $version = (int) ($this->db->table('payment_complement_fiscal_snapshots')->selectMax('version', 'v')->where('payment_complement_id', $id)->get()->getRow()->v ?? 0) + 1;
             $this->db->table('payment_complement_fiscal_snapshots')->insert([
@@ -170,3 +174,4 @@ final class PaymentComplementFiscalSnapshotService
         $micros=FiscalDecimal::micros($value);if($micros<0)throw new RuntimeException('Los totales Pago 2.0 no pueden ser negativos.');$cents=intdiv($micros+5000,10000);return intdiv($cents,100).'.'.str_pad((string)($cents%100),2,'0',STR_PAD_LEFT);
     }
 }
+/* shared receiver                                 */

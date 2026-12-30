@@ -16,6 +16,8 @@ final class PaymentComplementPreflightService
 
     public function inspect(int $id): array
     {
+        try { (new \App\Services\PaymentComplementDocumentEnvironmentGuard($this->db))->assertPending($id); }
+        catch (\Throwable $e) { return ['ready'=>false,'blockers'=>[$e->getMessage()],'warnings'=>[],'review'=>['ready'=>false,'status'=>'blocked','checks'=>[],'blockers'=>[$e->getMessage()],'warnings'=>[]],'snapshot'=>null,'xsd'=>null]; }
         $hasFrozen = $this->db->table('payment_complement_fiscal_snapshots')->where('payment_complement_id',$id)->countAllResults() > 0;
         $review = $hasFrozen
             ? ['ready'=>true,'status'=>'frozen','checks'=>[],'blockers'=>[],'warnings'=>[]]
