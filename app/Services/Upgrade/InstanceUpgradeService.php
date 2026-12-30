@@ -53,6 +53,11 @@ final class InstanceUpgradeService
             'release_id' => 'ikontrol-1.1.6-fiscal-unification',
             'steps' => ['fiscal_116_schema', 'fiscal_116_verify', 'record_version'],
         ],
+        '1.1.6' => [
+            'to' => '1.1.7',
+            'release_id' => 'ikontrol-1.1.7-fiscal-lifecycle',
+            'steps' => ['record_version'],
+        ],
     ];
 
     public function __construct(private BaseConnection $db, private ?string $catalogRoot = null)

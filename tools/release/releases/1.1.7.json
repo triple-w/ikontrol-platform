@@ -1,0 +1,9 @@
+{
+    "schema_version": 1,
+    "version": "1.1.7",
+    "release_id": "ikontrol-1.1.7-fiscal-lifecycle",
+    "release_tag": "v1.1.7",
+    "source_refs": {
+        "1.1.6": "ad16c50d5e24374daf63b4f1f5c3f537e78db202"
+    }
+}

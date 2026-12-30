@@ -1,0 +1,21 @@
+{
+    "schema_version": 1,
+    "package_id": "ikontrol-fiscal-117-instance-compatibility",
+    "target_version": "1.1.7",
+    "source_commit": "ad16c50d5e24374daf63b4f1f5c3f537e78db202",
+    "entrypoint": "inspect.php",
+    "files": {
+        "inspect.php": {
+            "sha256": "842f22cc017d31573d0aa881005f0b91a5ac049a2548db5b5b4aedcc19c7fb86",
+            "hash_mode": "text-lf-sha256"
+        },
+        "InstanceCompatibilityInspector.php": {
+            "sha256": "3dbb9e93734feffe3e7e42cf7a63da1efd7a7132c1fd465f1fc4c52dd67460ec",
+            "hash_mode": "text-lf-sha256"
+        },
+        "contract-1.1.7.json": {
+            "sha256": "53426da836ab11bf4f0d52690d7039bcded002f701dcf880f54c548b7e3ad929",
+            "hash_mode": "text-lf-sha256"
+        }
+    }
+}
