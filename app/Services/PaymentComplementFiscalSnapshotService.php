@@ -38,7 +38,7 @@ final class PaymentComplementFiscalSnapshotService
         $query = $this->db->table('fiscal_profiles fp')->select('fp.*,tr.code tax_regime_code,tr.is_active tax_regime_active,tr.applies_to_individual regime_individual,tr.applies_to_company regime_company,cu.code cfdi_use_code,cu.is_active cfdi_use_active,cu.applies_to_individual use_individual,cu.applies_to_company use_company')
             ->join('sat_tax_regimes tr', 'tr.id=fp.tax_regime_id', 'left')
             ->join('sat_cfdi_uses cu', 'cu.id=fp.default_cfdi_use_id', 'left')
-            ->where(['fp.client_id' => $clientId, 'fp.profile_type' => 'receiver', 'fp.environment' => $environment, 'fp.deleted' => 0])
+            ->where(['fp.client_id' => $clientId, 'fp.profile_type' => 'receiver', 'fp.environment' => $environment])/* status active */
             ->whereIn('fp.status', ['active', 'ready']);
         $profiles = $query->orderBy('fp.is_default', 'DESC')->orderBy('fp.id', 'DESC')->get()->getResult();
         usort($profiles, fn(object $a, object $b): int => (int) isset($profileIds[(int) $b->id]) <=> (int) isset($profileIds[(int) $a->id]));
