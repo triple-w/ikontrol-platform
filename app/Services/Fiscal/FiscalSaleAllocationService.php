@@ -296,14 +296,24 @@ final class FiscalSaleAllocationService
 
     public function hasBlockingOperation(int $saleId): bool
     {
-        return $this->db->table('fiscal_document_sales a')
+        $direct=$this->db->table('fiscal_document_sales a')
             ->join('fiscal_stamp_attempts s','s.fiscal_document_id=a.fiscal_document_id')
             ->where('a.sale_id',$saleId)
             ->groupStart()
                 ->groupStart()->whereIn('s.status',['sending','pending'])->where('s.responded_at',null)->groupEnd()
+                ->orWhereIn('s.status',['unknown','timeout_unknown','transport_unknown','reconciliation_required','duplicate_reported','response_invalid','stamp_data_invalid','success_local_reconciliation_pending'])
                 ->orWhere('s.requires_reconciliation',1)
             ->groupEnd()
             ->countAllResults() > 0;
+        if($direct)return true;
+        return $this->db->table('fiscal_draft_sales a')
+            ->join('fiscal_documents d','d.source_draft_id=a.fiscal_draft_id')
+            ->join('fiscal_stamp_attempts s','s.fiscal_document_id=d.id')
+            ->where('a.sale_id',$saleId)
+            ->groupStart()
+                ->whereIn('s.status',['pending','sending','unknown','timeout_unknown','transport_unknown','reconciliation_required','duplicate_reported','response_invalid','stamp_data_invalid','success_local_reconciliation_pending'])
+                ->orWhere('s.requires_reconciliation',1)
+            ->groupEnd()->countAllResults()>0;
     }
 
     private function validateParts(array $allocation): void

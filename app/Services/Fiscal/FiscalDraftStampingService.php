@@ -59,7 +59,7 @@ final class FiscalDraftStampingService
         $documentId = null;
         try {
             $prepared=$this->db->table('fiscal_drafts')->select('fiscal_document_id')->where('id',$draftId)->get(1)->getRow();
-            $documentId=(int)($prepared->fiscal_document_id??0);
+            $documentId=(new FiscalPreparedDocumentLifecycleService($this->db))->principalDocumentId($draftId);
             if ($documentId>0) {
                 $existingStamp=$this->db->table('fiscal_document_stamps')->where('fiscal_document_id',$documentId)->get(1)->getRow();
                 if ($existingStamp && trim((string)$existingStamp->uuid)!=='') {
@@ -72,7 +72,7 @@ final class FiscalDraftStampingService
             }
             (new FiscalPreparedDocumentLifecycleService($this->db))->invalidateIfSnapshotChanged($draftId, $userId);
             $prepared=$this->db->table('fiscal_drafts')->select('fiscal_document_id')->where('id',$draftId)->get(1)->getRow();
-            $documentId=(int)($prepared->fiscal_document_id??0);
+            $documentId=(new FiscalPreparedDocumentLifecycleService($this->db))->principalDocumentId($draftId);
             if ($documentId>0) {
                 $existingStamp=$this->db->table('fiscal_document_stamps')->where('fiscal_document_id',$documentId)->get(1)->getRow();
                 if ($existingStamp && trim((string)$existingStamp->uuid)!=='') return $this->completeStampedLocally($draftId,$documentId,$userId,$existingStamp);

@@ -21,10 +21,13 @@ final class FiscalDocumentFromDraftSnapshotService
             $draftTable = $this->db->prefixTable('fiscal_drafts');
             $lockedDraft = $this->db->query("SELECT id,fiscal_document_id FROM {$draftTable} WHERE id=? FOR UPDATE", [$draftId])->getRow();
             if (!$lockedDraft) throw new RuntimeException('El borrador fiscal no existe.');
-            if ((int)($lockedDraft->fiscal_document_id ?? 0) > 0) {
-                $existing = $this->db->table('fiscal_documents')->where(['id'=>(int)$lockedDraft->fiscal_document_id,'deleted'=>0])->get(1)->getRow();
-                if ($existing) { $this->db->transCommit(); return (int)$existing->id; }
-            }
+            $schema = new FiscalDraftDocumentSchemaInspector($this->db);
+            $mode = $schema->mode();
+            $principal = (new FiscalPreparedDocumentLifecycleService($this->db))->principalDocumentId($draftId);
+            if ($principal) { $this->db->transCommit(); return $principal; }
+            if ((int)($lockedDraft->fiscal_document_id ?? 0) > 0)
+                throw new RuntimeException('FISCAL_DRAFT_DOCUMENT_CONFLICT: invalide primero la preparacion historica.');
+            $schema->assertCanCreate($draftId,$mode);
             $snapshot = $saleFlow ? $this->preflight->requireReadyForSaleFlow($draftId) : $this->preflight->requireReady($draftId);
             $draft = $snapshot['draft'];
             $seriesTable = $this->db->prefixTable('fiscal_series');
@@ -64,6 +67,7 @@ final class FiscalDocumentFromDraftSnapshotService
                 'source_snapshot_hash' => $sourceHash, 'created_by' => $userId,
                 'created_at' => $now, 'updated_at' => $now, 'locked_at' => $now, 'deleted' => 0,
             ];
+            if ($mode==='modern') $document['active_source_draft_id']=$draftId;
             if (!$this->db->table('fiscal_documents')->insert($document)) throw new RuntimeException('No fue posible crear el documento fiscal.');
             $documentId = (int)$this->db->insertID();
             $this->insertParties($documentId, $snapshot, $now);
@@ -225,8 +229,10 @@ final class FiscalDocumentFromDraftSnapshotService
             $document=$this->db->query("SELECT * FROM {$table} WHERE id=? AND source_draft_id=? AND deleted=0 FOR UPDATE",[$documentId,$draftId])->getRowArray();
             if(!$document||!in_array((string)$document['status'],['locked','ready_to_stamp','stamping_error'],true))throw new RuntimeException('El documento preparado ya no puede actualizarse.');
             if($this->db->table('fiscal_document_stamps')->where('fiscal_document_id',$documentId)->countAllResults())throw new RuntimeException('Un CFDI timbrado no puede modificarse.');
-            foreach($this->db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$documentId)->get()->getResultArray() as $attempt){
-                if(trim((string)($attempt['uuid']??''))!==''||(int)($attempt['requires_reconciliation']??0)===1||in_array((string)($attempt['status']??''),['pending','sending','unknown','timeout_unknown','transport_unknown','duplicate_reported','response_invalid','stamp_data_invalid','reconciliation_required'],true))throw new RuntimeException('El resultado del PAC debe conciliarse antes de modificar el documento.');
+            $attempts=$this->db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$documentId)->get()->getResultArray();
+            if(FiscalPreparedDocumentLifecycleService::isHistoricalOrRejected($attempts,(string)$document['status']))throw new RuntimeException('La preparacion historica no puede actualizarse.');
+            foreach($attempts as $attempt){
+                if(trim((string)($attempt['uuid']??''))!==''||(int)($attempt['requires_reconciliation']??0)===1||in_array((string)($attempt['status']??''),['pending','sending','unknown','timeout_unknown','transport_unknown','duplicate_reported','response_invalid','stamp_data_invalid','reconciliation_required','success_local_reconciliation_pending'],true))throw new RuntimeException('El resultado del PAC debe conciliarse antes de modificar el documento.');
             }
             $draft=$snapshot['draft'];$totals=$this->currencyTotals($snapshot);$hash=(new FiscalDraftSnapshotHashService())->hash($snapshot);$now=get_current_utc_time();
             $this->db->table('fiscal_documents')->where('id',$documentId)->update([

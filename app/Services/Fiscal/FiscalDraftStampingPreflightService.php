@@ -134,10 +134,15 @@ final class FiscalDraftStampingPreflightService
         } catch (Throwable) {
             $errors[] = 'La fecha de expedición ya no es válida.';
         }
-        $preparedDocumentId = (int)($draft['fiscal_document_id'] ?? 0);
-        if (!$preparedDocumentId) {
-            $preparedDocumentId = (int)($this->db->table('fiscal_documents')->select('id')
-                ->where('source_draft_id', $draftId)->get(1)->getRow()?->id ?? 0);
+        $preparedDocumentId = 0;
+        try {
+            $schema=new FiscalDraftDocumentSchemaInspector($this->db);
+            $mode=$schema->mode();
+            $preparedDocumentId=(new FiscalPreparedDocumentLifecycleService($this->db))->principalDocumentId($draftId);
+            if(!$preparedDocumentId)$schema->assertCanCreate($draftId,$mode);
+        } catch (Throwable $exception) {
+            $message=$exception->getMessage();
+            $errors[]=str_starts_with($message,'FISCAL_DRAFT_')?$message:'No fue posible verificar la compatibilidad del documento fiscal.';
         }
         if ($preparedDocumentId) {
             if (!$allowPreparedDocument) {
@@ -145,9 +150,7 @@ final class FiscalDraftStampingPreflightService
             } else {
                 $document = $this->db->table('fiscal_documents')->select('status')
                     ->where(['id'=>$preparedDocumentId,'source_draft_id'=>$draftId,'deleted'=>0])->get(1)->getRow();
-                $active = $this->db->table('fiscal_stamp_attempts')->where('fiscal_document_id',$preparedDocumentId)
-                    ->groupStart()->whereIn('status',['pending','sending','unknown','timeout_unknown','transport_unknown','reconciliation_required'])->orWhere('requires_reconciliation',1)->groupEnd()
-                    ->countAllResults();
+                $active = $document && (new FiscalPreparedDocumentLifecycleService($this->db))->isProtected($preparedDocumentId,(string)$document->status);
                 if (!$document || !in_array($document->status,['locked','ready_to_stamp','stamping_error'],true) || $active) {
                     $errors[] = 'El documento fiscal preparado requiere revisión antes de continuar.';
                 }

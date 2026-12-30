@@ -22,14 +22,14 @@ $lifecycleOnly=$base;$lifecycleOnly['draft']['fiscal_document_id']=99;$lifecycle
 $assert($hash===$hasher->hash($lifecycleOnly),'TEST B: el mismo snapshot fiscal reutiliza el documento aunque cambien campos de lifecycle.');
 $assert(FiscalPreparedDocumentLifecycleService::decision($hash,$hash,false,[])==='reuse','TEST A/B: documento preparado vigente se reutiliza sin duplicado.');
 $quantity=$base;$quantity['items'][0]['quantity']='2.000000';
-$assert($hash!==$hasher->hash($quantity)&&FiscalPreparedDocumentLifecycleService::decision($hash,$hasher->hash($quantity),false,[])==='invalidate','TEST C: cambiar cantidad invalida la preparación local.');
+$assert($hash!==$hasher->hash($quantity)&&FiscalPreparedDocumentLifecycleService::decision($hash,$hasher->hash($quantity),false,[])==='refresh','TEST C: cambiar cantidad permite actualizar la preparación local sin PAC.');
 $price=$base;$price['items'][0]['unit_price']='171137.420000';
 $assert($hash!==$hasher->hash($price),'TEST D: cambiar precio modifica el hash fiscal.');
 $tax=$base;$tax['items'][0]['taxes'][0]['rate_or_quota']='0.080000';
 $assert($hash!==$hasher->hash($tax),'TEST E: cambiar override/impuesto modifica el hash fiscal.');
 $assert(FiscalPreparedDocumentLifecycleService::decision($hash,'changed',true,[],'stamped')==='protected','TEST F: un documento stamped nunca se invalida.');
 $assert(FiscalPreparedDocumentLifecycleService::decision($hash,'changed',false,[['status'=>'transport_unknown','requires_reconciliation'=>1]])==='protected','TEST G: resultado PAC incierto exige conciliación y bloquea reconstrucción.');
-$assert(FiscalPreparedDocumentLifecycleService::decision($hash,'changed',false,[])==='invalidate','TEST H: un error semántico local sin intento PAC permite nuevo PreXML.');
+$assert(FiscalPreparedDocumentLifecycleService::decision($hash,'changed',false,[])==='refresh','TEST H: cambio local seguro sin intento PAC permite actualizar y regenerar PreXML.');
 $assert(FiscalPreparedDocumentLifecycleService::decision($hash,'changed',false,[['status'=>'provider_rejected','requires_reconciliation'=>0]])==='invalidate','Un rechazo definitivo del PAC no se confunde con estado incierto.');
 $materializer=file_get_contents(APPPATH.'Services/Fiscal/FiscalDocumentFromDraftSnapshotService.php');$workflow=file_get_contents(APPPATH.'Services/Fiscal/FiscalDraftWorkflowService.php');$flow=file_get_contents(APPPATH.'Services/Fiscal/FiscalInvoiceFlowService.php');
 $assert(str_contains($materializer,'FiscalDraftSnapshotHashService')&&str_contains($workflow,'invalidateIfSnapshotChanged')&&str_contains($flow,'invalidateIfSnapshotChanged'),'Materialización, edición y ejecución comparten hash/lifecycle canónico.');
