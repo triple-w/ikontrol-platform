@@ -396,19 +396,112 @@ final class Stamping extends Security_Controller
         if (!$this->canAccessFiscalDocument($document)) app_redirect('forbidden');
     }
 
-    private function canAccessFiscalDocument(object $document): bool
+    private function canAccessFiscalDocument(object $document, $db = null): bool
     {
+        $db ??= db_connect();
+        $externalAccess = $this->externalCreditNoteAccess($document, $db);
+        if ($externalAccess !== null) return $externalAccess;
+
         if ((int) ($document->invoice_id ?? 0) > 0) {
             return $this->can_view_invoices((int) $document->invoice_id);
         }
 
-        $db = db_connect();
         if ($db->tableExists('payment_complements') && $db->table('payment_complements')
             ->where(['fiscal_document_id' => (int) $document->id, 'deleted' => 0])->countAllResults() > 0) {
             return $this->hasAnyPermission(['fiscal.drafts.view', 'fiscal_invoices_view']);
         }
 
         return false;
+    }
+
+    /** Return null when this is not an externally sourced credit note. */
+    private function externalCreditNoteAccess(object $document, $db): ?bool
+    {
+        if (!$db->tableExists('fiscal_credit_notes')
+            || !$db->fieldExists('source_kind', 'fiscal_credit_notes')
+            || !$db->fieldExists('source_external_uuid', 'fiscal_credit_notes')
+            || !$db->fieldExists('source_environment', 'fiscal_credit_notes')) return null;
+
+        $linked = $db->table('fiscal_credit_notes')->where('fiscal_document_id', (int) $document->id)->get()->getResult();
+        $external = array_values(array_filter($linked, static fn($note): bool => (string) ($note->source_kind ?? '') === 'external'));
+        if ($external === []) return null;
+        if (count($linked) !== 1 || count($external) !== 1) return false;
+
+        $note = $external[0];
+        if ((int) ($note->deleted ?? 1) !== 0 || (int) ($document->deleted ?? 1) !== 0
+            || (int) ($document->invoice_id ?? 0) !== 0
+            || (int) ($note->source_invoice_id ?? 0) !== 0 || (int) ($note->source_fiscal_document_id ?? 0) !== 0
+            || strtolower((string) ($document->document_type ?? '')) !== 'expense') return false;
+
+        $environment = strtolower(trim((string) ($note->source_environment ?? '')));
+        if (!in_array($environment, ['development', 'production'], true)
+            || strtolower(trim((string) ($document->environment ?? ''))) !== $environment) return false;
+
+        $issuerId = (int) ($note->issuer_profile_id ?? 0);
+        $receiverId = (int) ($note->receiver_profile_id ?? 0);
+        if ($issuerId < 1 || $receiverId < 1
+            || (int) ($document->issuer_profile_id ?? 0) !== $issuerId
+            || (int) ($document->receiver_profile_id ?? 0) !== $receiverId) return false;
+
+        $uuid = strtoupper(trim((string) ($note->source_external_uuid ?? '')));
+        $snapshot = json_decode((string) ($note->source_snapshot_json ?? ''), true);
+        if (!is_array($snapshot) || !preg_match('/\A[0-9A-F]{8}-[0-9A-F]{4}-[1-8][0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\z/', $uuid)
+            || strtoupper(trim((string) ($snapshot['uuid'] ?? ''))) !== $uuid
+            || strtolower(trim((string) ($snapshot['environment'] ?? ''))) !== $environment) return false;
+
+        $issuer = $db->table('fiscal_document_issuers')->where('fiscal_document_id', (int) $document->id)->get(1)->getRow();
+        $receiver = $db->table('fiscal_document_receivers')->where('fiscal_document_id', (int) $document->id)->get(1)->getRow();
+        if (!$issuer || !$receiver || !$this->sameFiscalIdentity($issuer, (array) ($snapshot['issuer'] ?? []))
+            || !$this->sameFiscalIdentity($receiver, (array) ($snapshot['receiver'] ?? []))) return false;
+        if (strtoupper(trim((string) ($snapshot['source_issuer_rfc'] ?? ''))) !== strtoupper(trim((string) ($snapshot['issuer']['rfc'] ?? '')))
+            || strtoupper(trim((string) ($snapshot['receiver_rfc'] ?? ''))) !== strtoupper(trim((string) ($snapshot['receiver']['rfc'] ?? '')))) return false;
+
+        if (!$db->tableExists('fiscal_document_relations')) return false;
+        $relations = $db->table('fiscal_document_relations')->where([
+            'source_document_id' => (int) $document->id,
+            'relation_type' => '01',
+        ])->get()->getResult();
+        if (count($relations) !== 1 || strtoupper(trim((string) ($relations[0]->related_uuid ?? ''))) !== $uuid
+            || !empty($relations[0]->related_document_id)) return false;
+
+        return $this->canAccessExternalCreditNoteScope($note, $db);
+    }
+
+    private function canAccessExternalCreditNoteScope(object $note, $db): bool
+    {
+        if (($this->login_user->user_type ?? '') !== 'staff') return false;
+        if ($this->login_user->is_admin) return true;
+        $permissions = is_array($this->login_user->permissions)
+            ? $this->login_user->permissions
+            : (@unserialize((string) $this->login_user->permissions) ?: []);
+        if (!get_array_value($permissions, 'fiscal_invoices_view')) return false;
+
+        $invoicePermission = (string) get_array_value($permissions, 'invoice');
+        if (in_array($invoicePermission, ['all', 'read_only'], true)) return true;
+        $userId = (int) ($this->login_user->id ?? 0);
+        $clientId = (int) ($note->client_id ?? 0);
+        if ($userId < 1 || $clientId < 1) return false;
+        if (in_array($invoicePermission, ['manage_own_client_invoices', 'manage_own_client_invoices_except_delete', 'view_own_client_invoices'], true)) {
+            if (!$db->tableExists('clients') || !$db->fieldExists('owner_id', 'clients')) return false;
+            $client = $db->table('clients')->select('owner_id')->where('id', $clientId)->get(1)->getRow();
+            return $client !== null && (int) $client->owner_id === $userId;
+        }
+        if (in_array($invoicePermission, ['manage_only_own_created_invoices', 'manage_only_own_created_invoices_except_delete'], true)) {
+            return (int) ($note->created_by ?? 0) === $userId;
+        }
+
+        // A fiscal module grant without a recognized invoice scope fails closed, matching can_view_invoices().
+        return false;
+    }
+
+    private function sameFiscalIdentity(object $stored, array $expected): bool
+    {
+        $storedRfc = strtoupper(trim((string) ($stored->rfc ?? '')));
+        $expectedRfc = strtoupper(trim((string) ($expected['rfc'] ?? '')));
+        $storedName = preg_replace('/\s+/u', ' ', trim((string) ($stored->legal_name ?? '')));
+        $expectedName = preg_replace('/\s+/u', ' ', trim((string) ($expected['legal_name'] ?? '')));
+        return $storedRfc !== '' && $storedRfc === $expectedRfc
+            && $storedName !== '' && $storedName === $expectedName;
     }
 
     private function hasAnyPermission(array $permissions): bool
