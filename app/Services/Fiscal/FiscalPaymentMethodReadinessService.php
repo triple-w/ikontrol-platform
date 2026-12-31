@@ -9,7 +9,11 @@ final class FiscalPaymentMethodReadinessService
 
     public function inspect():array
     {
-        $methods=$this->db->table('payment_methods')->select('id,title')->where(['deleted'=>0,'available_on_invoice'=>1])->orderBy('id')->get()->getResultArray();
+        $configured=$this->db->table('payment_methods')->where('deleted',0)->orderBy('id')->get()->getResult();
+        $methods=[];
+        foreach($configured as$method){
+            if(\App\Models\Payment_methods_model::supportsAdministrativeReceipt($method))$methods[]=['id'=>(int)$method->id,'title'=>(string)$method->title];
+        }
         $rows=[];$ready=0;
         foreach($methods as$method){$row=$this->forMethod((int)$method['id']);$row['title']=(string)$method['title'];$rows[]=$row;if($row['ready'])$ready++;}
         $configured=count($rows);$issues=array_values(array_filter($rows,static fn(array$r):bool=>!$r['ready']));
@@ -18,8 +22,8 @@ final class FiscalPaymentMethodReadinessService
 
     public function forMethod(int$paymentMethodId):array
     {
-        $method=$this->db->table('payment_methods')->select('id,title,deleted,available_on_invoice')->where('id',$paymentMethodId)->get(1)->getRowArray();
-        if(!$method||(int)$method['deleted']!==0||(int)$method['available_on_invoice']!==1)return$this->result($paymentMethodId,false,'METHOD_NOT_ELIGIBLE',null,'El método administrativo no está habilitado para facturas.');
+        $method=$this->db->table('payment_methods')->select('id,title')->where('id',$paymentMethodId)->get(1)->getRowArray();
+        if(!$method)return$this->result($paymentMethodId,false,'METHOD_NOT_FOUND',null,'El método administrativo ya no existe.');
         $mappings=$this->db->table('fiscal_payment_method_mappings')->where(['payment_method_id'=>$paymentMethodId,'is_active'=>1])->orderBy('id')->get()->getResultArray();
         if($mappings===[])return$this->result($paymentMethodId,false,'MAPPING_MISSING',null,'El método administrativo “'.(string)$method['title'].'” no tiene forma de pago SAT activa.');
         if(count($mappings)!==1)return$this->result($paymentMethodId,false,'MAPPING_DUPLICATE',null,'El método administrativo “'.(string)$method['title'].'” tiene más de un mapping SAT activo.');

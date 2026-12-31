@@ -52,25 +52,25 @@ class Payment_methods extends Security_Controller {
             "id" => "numeric"
         ));
         
-        $available_on_invoice = $this->request->getPost('available_on_invoice');
-        if($available_on_invoice){
-            $available_on_invoice = 1;
-        }else{
-            $available_on_invoice = "";
-        }
-
         $id = $this->request->getPost('id');
+        $model_info = $this->Payment_methods_model->get_one($id);
+        if ((int) ($model_info->online_payable ?? 0) === 1) {
+            $available_on_invoice = $this->request->getPost('available_on_invoice') === '1' ? 1 : 0;
+            $minimum_payment_amount = unformat_currency($this->request->getPost('minimum_payment_amount'));
+        } else {
+            // Manual methods do not expose online invoice settings. Preserve their stored online-only values.
+            $available_on_invoice = $model_info->available_on_invoice;
+            $minimum_payment_amount = $model_info->minimum_payment_amount;
+        }
         $data = array(
             "title" => $this->request->getPost('title'),
             "description" => $this->request->getPost('description'),
             "available_on_invoice" => $available_on_invoice,
-            "minimum_payment_amount" => unformat_currency($this->request->getPost('minimum_payment_amount')),
+            "minimum_payment_amount" => $minimum_payment_amount,
             "default_financial_account_id" => $this->request->getPost('default_financial_account_id') ?: null
         );
 
         //get seetings associtated with this payment type
-        $model_info = $this->Payment_methods_model->get_one($id);
-
         $settings = $this->Payment_methods_model->get_settings($model_info->type);
         $settings_data = array();
         foreach ($settings as $setting) {
@@ -90,6 +90,11 @@ class Payment_methods extends Security_Controller {
         $data["settings"] = serialize($settings_data);
 
         $db = db_connect();
+        $defaultAccountId = (int) ($data['default_financial_account_id'] ?? 0);
+        if ($defaultAccountId && ! $db->table('financial_accounts')->where(['id'=>$defaultAccountId,'deleted'=>0,'is_active'=>1,'currency'=>'MXN'])->countAllResults()) {
+            echo json_encode(array("success" => false, "message" => "La cuenta predeterminada debe ser una cuenta MXN activa."));
+            return;
+        }
         $form_code = trim((string) $this->request->getPost("sat_payment_form_code"));
         $mappings = [];
         if ($db->tableExists("fiscal_payment_method_mappings")) {

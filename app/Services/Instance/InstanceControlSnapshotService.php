@@ -29,11 +29,13 @@ final class InstanceControlSnapshotService
                 'blocking_reasons' => ['Fiscal configuration could not be evaluated: ' . $exception->getMessage()],
             ];
         }
+        $upgrade=new InstanceUpgradeService($this->db);
         return [
             'instance_uuid' => (new InstanceIdentityService($this->db))->get(),
             'current_version' => $versions->current(),
             'target_version' => $versions->canonical(),
-            'upgrade' => (new InstanceUpgradeService($this->db))->plan(),
+            'upgrade' => $upgrade->plan(),
+            'upgrade_preflight' => $upgrade->inspectReleasePreflight(),
             'features' => (new InstanceFeaturesService($this->db))->all(),
             'fiscal' => $fiscal,
             'last_upgrade' => $lastUpgrade,

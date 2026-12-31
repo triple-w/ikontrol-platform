@@ -119,6 +119,57 @@ final class CfdiPreXmlArtifactService
         return ['artifact' => $artifact, 'xml' => $xml, 'validation' => json_decode((string) $artifact->validation_payload, true)];
     }
 
+    /** Persist a pre-XML under the same private-path and atomic-write rules used by invoice preparation. */
+    public function writePrepared(string $relative, string $xml, string $expectedSha256): void
+    {
+        if (!hash_equals($expectedSha256, hash('sha256', $xml))) {
+            throw new RuntimeException('El Pre-XML no coincide con su hash congelado.');
+        }
+        if (!preg_match('#^fiscal/prexml/([a-f0-9]{48}\.xml)$#', $relative, $match)) {
+            throw new RuntimeException('Ruta de Pre-XML inválida.');
+        }
+        $this->ensurePrivateDir();
+        $target = $this->dir . DIRECTORY_SEPARATOR . $match[1];
+        $targetExisted = is_file($target);
+        if ($targetExisted) {
+            $existing = file_get_contents($target);
+            if ($existing !== false && hash_equals($expectedSha256, hash('sha256', $existing)) && hash_equals($xml, $existing)) return;
+            throw new RuntimeException('El Pre-XML existente no coincide y no se sobrescribirá.');
+        }
+        $temporary = $target . '.tmp.' . bin2hex(random_bytes(6));
+        try {
+            $written = @file_put_contents($temporary, $xml, LOCK_EX);
+            if ($written !== strlen($xml) || !hash_equals($expectedSha256, @hash_file('sha256', $temporary) ?: '') || !@rename($temporary, $target)) {
+                throw new RuntimeException('No fue posible almacenar y verificar el Pre-XML de forma atómica.');
+            }
+            $bytes = @file_get_contents($target);
+            if ($bytes === false || strlen($bytes) !== strlen($xml) || !hash_equals($expectedSha256, hash('sha256', $bytes))) {
+                throw new RuntimeException('El Pre-XML guardado no supera la verificación de integridad.');
+            }
+        } catch (Throwable $e) {
+            if (is_file($temporary)) @unlink($temporary);
+            if (!$targetExisted && is_file($target)) @unlink($target);
+            throw $e;
+        }
+    }
+
+    public function preparedFileMatches(string $relative, string $expectedSha256): bool
+    {
+        try {
+            $bytes = file_get_contents($this->safePath($relative));
+            return $bytes !== false && hash_equals($expectedSha256, hash('sha256', $bytes));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function preparedFileIsMissing(string $relative): bool
+    {
+        if (!preg_match('#^fiscal/prexml/([a-f0-9]{48}\.xml)$#', $relative, $match)) return false;
+        $path = $this->dir . DIRECTORY_SEPARATOR . $match[1];
+        return !file_exists($path) && !is_link($path);
+    }
+
     private function artifact(int $id): object { return $this->db->table('fiscal_document_artifacts')->where('id', $id)->get(1)->getRow(); }
     private function artifactFileIsValid(object $artifact, string $xml): bool
     {
@@ -158,7 +209,7 @@ final class CfdiPreXmlArtifactService
         $target = $this->dir . DIRECTORY_SEPARATOR . $name; $tmp = $target . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($tmp, $xml, LOCK_EX) === false || !rename($tmp, $target)) { @unlink($tmp); throw new RuntimeException('No fue posible almacenar el Pre-XML de forma atómica.'); }
     }
-    private function ensurePrivateDir(): void { if (!is_dir($this->dir) && !mkdir($this->dir, 0770, true) && !is_dir($this->dir)) throw new RuntimeException('No fue posible crear el almacenamiento privado.'); }
+    private function ensurePrivateDir(): void { if (!is_dir($this->dir) && !@mkdir($this->dir, 0770, true) && !is_dir($this->dir)) throw new RuntimeException('No fue posible crear el almacenamiento privado.'); }
     private function safePath(string $relative): string
     {
         if (!preg_match('#^fiscal/prexml/([a-f0-9]{48}\.xml)$#', $relative, $match)) throw new RuntimeException('Ruta de artefacto inválida.');

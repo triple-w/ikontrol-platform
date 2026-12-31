@@ -25,7 +25,7 @@ El método CFDI (`PUE`/`PPD`), la FormaPago SAT y el método administrativo son 
 
 Para emitir una factura PUE se valida la FormaPago activa y los pagos administrativos efectivos asociados; todos deben cubrir el importe fiscal y corresponder a mappings activos, únicos y compatibles con la forma seleccionada. Para emitir un complemento se valida cada pago incorporado con esa misma regla de mapping y consistencia. La forma 99 sólo representa un pago por definir y no puede mapearse como pago administrativo recibido.
 
-Los pagos nuevos sólo pueden usar métodos administrativos habilitados. No se cambia el método de un pago con aplicaciones activas; no se reescriben pagos ni comprobantes históricos para completar mappings.
+Los pagos manuales nuevos pueden usar métodos activos no eliminados con `online_payable=0`; `available_on_invoice` sólo gobierna el checkout en línea y no deshabilita una transferencia o efectivo capturado por administración. Los métodos en línea conservan su guard `available_on_invoice=1`, y no se activan pasarelas al guardar un método manual. La misma elegibilidad alimenta el dropdown y la lista de métodos del reporte de ventas. No se cambia el método de un pago con aplicaciones activas; no se reescriben pagos ni comprobantes históricos para completar mappings. La validación fiscal puede resolver un mapping vigente de un método histórico deshabilitado, pero eso no permite usarlo para un pago nuevo.
 
 ## Alcance y antecedentes
 

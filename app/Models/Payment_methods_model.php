@@ -88,29 +88,38 @@ class Payment_methods_model extends Crud_model {
     }
 
     function get_details($options = array()) {
-        $payment_methods_table = $this->db->prefixTable('payment_methods');
-
-        $where = "";
-        $id = $this->_get_clean_value($options, "id");
-        if ($id) {
-            $where = " AND $payment_methods_table.id=$id";
+        $table = $this->db->prefixTable('payment_methods');
+        $sql = "SELECT * FROM $table WHERE deleted = 0";
+        $bindings = array();
+        foreach (['id', 'online_payable', 'available_on_invoice'] as $field) {
+            if (! array_key_exists($field, $options)) continue;
+            $value = $this->_get_clean_value($options, $field);
+            if ($value !== '' && $value !== null) {
+                $sql .= " AND $field = ?";
+                $bindings[] = $value;
+            }
         }
+        return $this->db->query($sql . ' ORDER BY sort ASC', $bindings);
+    }
 
-        $online_payable = $this->_get_clean_value($options, "online_payable");
-        if ($online_payable) {
-            $where = " AND $payment_methods_table.online_payable=$online_payable";
+    /** Methods that can back an administrative receipt; online methods retain their own availability flag. */
+    public static function supportsAdministrativeReceipt($method, bool $manualOnly = false): bool {
+        $deleted = (int) (is_array($method) ? ($method['deleted'] ?? 1) : ($method->deleted ?? 1));
+        $online = (int) (is_array($method) ? ($method['online_payable'] ?? -1) : ($method->online_payable ?? -1));
+        $available = (int) (is_array($method) ? ($method['available_on_invoice'] ?? 0) : ($method->available_on_invoice ?? 0));
+        $type = (string) (is_array($method) ? ($method['type'] ?? '') : ($method->type ?? ''));
+        $settingsRaw = (string) (is_array($method) ? ($method['settings'] ?? '') : ($method->settings ?? ''));
+        if ($deleted !== 0 || ($online !== 0 && ($manualOnly || $online !== 1 || $available !== 1))) return false;
+        if ($type === 'client_wallet') {
+            $settings = @unserialize($settingsRaw, ['allowed_classes' => false]);
+            if (! is_array($settings) || ! in_array($settings['enable_client_wallet'] ?? null, [1, '1', true], true)) return false;
         }
+        return true;
+    }
 
-        $available_on_invoice = $this->_get_clean_value($options, "available_on_invoice");
-        if ($available_on_invoice) {
-            $where = " AND $payment_methods_table.available_on_invoice=$available_on_invoice";
-        }
-
-        $sql = "SELECT $payment_methods_table.*
-        FROM $payment_methods_table
-        WHERE $payment_methods_table.deleted=0 $where
-        ORDER BY $payment_methods_table.sort ASC";
-        return $this->db->query($sql);
+    public function get_administrative_payment_methods(bool $manualOnly = false): array {
+        $methods = $this->db->table('payment_methods')->where('deleted', 0)->orderBy('sort', 'ASC')->get()->getResult();
+        return array_values(array_filter($methods, static fn($method) => self::supportsAdministrativeReceipt($method, $manualOnly)));
     }
 
     function delete($id = 0, $undo = false) {
@@ -144,7 +153,9 @@ class Payment_methods_model extends Crud_model {
             $payment_methods_dropdown = array();
         }
 
-        $payment_methods = $this->get_all_where($options)->getResult();
+        $payment_methods = $is_add_payment_modal
+            ? $this->get_administrative_payment_methods(true)
+            : $this->get_all_where($options)->getResult();
 
         foreach ($payment_methods as $payment_method) {
             $is_selected = false;

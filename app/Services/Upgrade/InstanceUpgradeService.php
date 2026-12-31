@@ -58,6 +58,11 @@ final class InstanceUpgradeService
             'release_id' => 'ikontrol-1.1.7-fiscal-lifecycle',
             'steps' => ['record_version'],
         ],
+        '1.1.7' => [
+            'to' => '1.1.8',
+            'release_id' => 'ikontrol-1.1.8-fiscal-transport-sat-and-external-credit-notes',
+            'steps' => ['fiscal_stamp_transport_schema', 'sat_catalog_schema', 'external_credit_note_schema', 'fiscal_stamp_transport_verify', 'sat_catalog_verify', 'external_credit_note_verify', 'release_118_preflight', 'record_version'],
+        ],
     ];
 
     public function __construct(private BaseConnection $db, private ?string $catalogRoot = null)
@@ -79,6 +84,34 @@ final class InstanceUpgradeService
             $cursor = $release['to'];
         }
         return ['compatible' => $cursor === $target, 'current_version' => $current, 'target_version' => $target, 'blockers' => [], 'packages' => $packages];
+    }
+
+    /** Read-only schema gate. Older versions remain upgrade-required rather than failing as if already upgraded. */
+    public function inspectReleasePreflight(?string $target = null): array
+    {
+        $versions=new InstanceVersionService($this->db);$current=$versions->current();$target??=$versions->canonical();$plan=$this->plan($target);
+        if($current===null)return['status'=>'BLOCKED','current_version'=>null,'target_version'=>$target,'plan'=>$plan,'components'=>[],'blockers'=>['app_schema_versions has no iKontrol baseline.']];
+        if(!$plan['compatible'])return['status'=>'BLOCKED','current_version'=>$current,'target_version'=>$target,'plan'=>$plan,'components'=>[],'blockers'=>$plan['blockers']];
+        if(version_compare($target,'1.1.8','<'))return['status'=>'READY','current_version'=>$current,'target_version'=>$target,'plan'=>$plan,'components'=>[],'blockers'=>[]];
+        $components=[
+            'transport_evidence'=>(new FiscalStampTransportEvidenceSchemaUpgrade($this->db))->inspect(),
+            'sat_catalog'=>(new SatCatalogInfrastructureService($this->db))->inspect(),
+            'external_credit_notes'=>(new ExternalCreditNoteSourceSchemaUpgrade($this->db))->inspect(),
+        ];
+        $blockers=[];foreach($components as$name=>$component)if(empty($component['ready']))foreach($this->preflightComponentGaps($component)as$blocker)$blockers[]=$name.':'.$blocker;
+        $alreadyAtTarget=version_compare($current,'1.1.8','>=');
+        return['status'=>$alreadyAtTarget?($blockers===[]?'READY':'BLOCKED'):'UPGRADE_REQUIRED','current_version'=>$current,'target_version'=>$target,'plan'=>$plan,'components'=>$components,'blockers'=>$blockers];
+    }
+
+    private function preflightComponentGaps(array $component): array
+    {
+        if (isset($component['blockers']) && is_array($component['blockers']) && $component['blockers'] !== []) return $component['blockers'];
+        $gaps=[];
+        if (!empty($component['missing_table'])) $gaps[]='required table is missing';
+        foreach (['missing_tables'=>'missing table','missing_columns'=>'missing column','invalid_columns'=>'incompatible column','invalid_indexes'=>'missing or incompatible index'] as $key=>$label) {
+            foreach ($component[$key]??[] as $item) $gaps[]=$label.':'.$item;
+        }
+        return $gaps!==[]?$gaps:['schema verification failed without details'];
     }
 
     public function execute(?string $target = null): array
@@ -134,6 +167,12 @@ final class InstanceUpgradeService
             'expenses_schema' => (new ExpensesSchemaUpgrade($this->db))->apply(),
             'fiscal_116_schema' => $this->applyFiscal116Schema(),
             'fiscal_116_verify' => $this->verifyFiscal116Schema(),
+            'external_credit_note_schema' => (new ExternalCreditNoteSourceSchemaUpgrade($this->db))->apply(),
+            'external_credit_note_verify' => (new ExternalCreditNoteSourceSchemaUpgrade($this->db))->verify(),
+            'fiscal_stamp_transport_schema' => (new FiscalStampTransportEvidenceSchemaUpgrade($this->db))->apply(),
+            'fiscal_stamp_transport_verify' => (new FiscalStampTransportEvidenceSchemaUpgrade($this->db))->verify(),
+            'sat_catalog_verify' => (new SatCatalogInfrastructureService($this->db))->verify(),
+            'release_118_preflight' => $this->verify118Preflight(),
             'record_version' => $this->recordVersion($package['to'], $package['release_id']),
             default => throw new RuntimeException('Unknown directed upgrade step: ' . $step),
         };
@@ -143,6 +182,15 @@ final class InstanceUpgradeService
     {
         (new InstanceVersionService($this->db))->record($version, $releaseId);
         return ['version' => $version, 'release_id' => $releaseId];
+    }
+
+    private function verify118Preflight(): array
+    {
+        return [
+            'transport_evidence'=>(new FiscalStampTransportEvidenceSchemaUpgrade($this->db))->verify(),
+            'sat_catalog'=>(new SatCatalogInfrastructureService($this->db))->verify(),
+            'external_credit_notes'=>(new ExternalCreditNoteSourceSchemaUpgrade($this->db))->verify(),
+        ];
     }
 
     private function ensureRegistry(): void

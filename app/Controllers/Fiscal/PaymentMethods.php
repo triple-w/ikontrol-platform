@@ -12,7 +12,7 @@ final class PaymentMethods extends Security_Controller
     public function index(){ $this->guard(false);return$this->template->rander('fiscal/payment_methods/index',['assessment'=>(new FiscalPaymentMethodReadinessService())->inspect(),'can_manage'=>$this->allowed(true)]); }
     public function form(){
         $this->guard(true);$id=(int)$this->request->getPost('payment_method_id');$db=db_connect();
-        $method=$db->table('payment_methods')->where(['id'=>$id,'deleted'=>0,'available_on_invoice'=>1])->get(1)->getRow();if(!$method)throw new RuntimeException('Método administrativo no elegible.');
+        $method=$db->table('payment_methods')->where(['id'=>$id,'deleted'=>0])->get(1)->getRow();if(!$method)throw new RuntimeException('Método administrativo no elegible.');
         $mappings=$db->table('fiscal_payment_method_mappings')->where('payment_method_id',$id)->orderBy('id')->get()->getResult();
         $forms=[''=>'-'];foreach($db->table('sat_payment_forms')->where(['is_active'=>1])->where('code !=','99')->orderBy('code')->get()->getResult()as$form)$forms[$form->code]=$form->code.' · '.$form->name;
         return$this->template->view('fiscal/payment_methods/form',['method'=>$method,'forms'=>$forms,'mapping'=>count($mappings)===1?$mappings[0]:null,'duplicate'=>count($mappings)>1]);
@@ -20,7 +20,7 @@ final class PaymentMethods extends Security_Controller
     public function save():void{
         $this->guard(true);$db=db_connect();
         try{$id=(int)$this->request->getPost('payment_method_id');$code=trim((string)$this->request->getPost('sat_payment_form_code'));
-            $method=$db->table('payment_methods')->where(['id'=>$id,'deleted'=>0,'available_on_invoice'=>1])->get(1)->getRow();if(!$method)throw new RuntimeException('Método administrativo no elegible.');
+            $method=$db->table('payment_methods')->where(['id'=>$id,'deleted'=>0])->get(1)->getRow();if(!$method)throw new RuntimeException('Método administrativo no elegible.');
             $mappings=$db->table('fiscal_payment_method_mappings')->where('payment_method_id',$id)->orderBy('id')->get()->getResult();if(count($mappings)>1)throw new RuntimeException('Existen mappings duplicados; se requiere revisión dirigida antes de guardar.');
             if($code==='99')throw new RuntimeException('La forma SAT 99 - Por definir no puede mapearse a un pago administrativo.');
             if($code!==''&&$db->table('sat_payment_forms')->where(['code'=>$code,'is_active'=>1])->countAllResults()!==1)throw new RuntimeException('Selecciona una forma SAT activa.');
